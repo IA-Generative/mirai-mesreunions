@@ -86,7 +86,10 @@ def compute_queue_summary(
         for j in pending:
             if (j or {}).get("job_id") == own_job_id:
                 pos = (j or {}).get("queue_position")
-                if isinstance(pos, int) and pos >= 1:
+                # Un rang supérieur au nombre de jobs en attente n'en est pas un.
+                # Vu en service le 2026-12-26 : « 11744 » pour un seul job, soit
+                # 26 h annoncées pour un travail terminé en 9 min.
+                if isinstance(pos, int) and 1 <= pos <= len(pending):
                     your_position = pos
                 break
 
