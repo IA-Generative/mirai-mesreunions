@@ -6,7 +6,9 @@ name: Preview
 on:
   pull_request:
     branches: [beta]
-    types: [opened, synchronize, reopened, labeled]
+    # Pas `opened` : une PR créée avec le label émet aussi `labeled`, et les deux runs simultanés
+    # s'annulaient, ce qui laissait un check en échec sur la PR.
+    types: [synchronize, reopened, labeled]
 
 permissions: {}
 
