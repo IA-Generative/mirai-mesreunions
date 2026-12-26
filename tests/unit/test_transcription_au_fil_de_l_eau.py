@@ -84,6 +84,43 @@ def test_le_texte_est_enregistre_avant_la_chaine_llm(lancer):
     assert "bonjour" in publies[1]["speaker_tagged_text"]
 
 
+def test_transcription_et_diarisation_tournent_en_meme_temps(_puller, lancer, monkeypatch):
+    """Chacune attend que l'autre ait commencé : l'une après l'autre, ça échoue."""
+    import threading
+
+    rendez_vous = threading.Barrier(2, timeout=5)
+
+    class _EnParallele(_Kevent):
+        def transcribe(self, **kw):
+            rendez_vous.wait()
+            return super().transcribe(**kw)
+
+        def diarize(self, **kw):
+            rendez_vous.wait()
+            return super().diarize(**kw)
+
+    monkeypatch.setattr(_puller, "_build_kevent_client", lambda: _EnParallele())
+    ecrits, _ = lancer()
+    assert ecrits[-1][0] == "kevent_completed"
+
+
+def test_diarisation_en_echec_le_texte_reste(_puller, lancer, monkeypatch):
+    class _Refus(Exception):
+        pass
+
+    class _SansIntervenants(_Kevent):
+        def diarize(self, **kw):
+            raise _Refus("refusé")
+
+    monkeypatch.setattr(_puller, "KeventApplicativeError", _Refus)
+    monkeypatch.setattr(_puller, "KeventAuthError", _Refus)
+    monkeypatch.setattr(_puller, "KeventTransientError", TimeoutError)
+    monkeypatch.setattr(_puller, "_build_kevent_client", lambda: _SansIntervenants())
+    ecrits, _ = lancer()
+    assert ecrits[0][1]["transcription_text"] == "bonjour"
+    assert ecrits[-1][0] == "kevent_partially_completed"
+
+
 def test_l_ecriture_finale_n_ecrase_pas_une_correction(lancer):
     ecrits, _ = lancer()
     statut, champs = ecrits[-1]
