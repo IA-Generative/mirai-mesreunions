@@ -46,7 +46,7 @@ spec:
     spec:
       containers:
         - name: video-ingest-api
-          image: rg.fr-par.scw.cloud/funcscwnspricelessmontalcinhiacgnzi/secure-audio-upload:latest
+          image: rg.fr-par.scw.cloud/scw-registry-namespace/secure-audio-upload:latest
           imagePullPolicy: Always
           # Le composant vit dans un sous-dossier de l'image du monorepo : sans ce
           # workingDir, `app.api` ne se résout pas.
@@ -108,7 +108,7 @@ spec:
     spec:
       containers:
         - name: video-ingest-mcp
-          image: rg.fr-par.scw.cloud/funcscwnspricelessmontalcinhiacgnzi/secure-audio-upload:latest
+          image: rg.fr-par.scw.cloud/scw-registry-namespace/secure-audio-upload:latest
           imagePullPolicy: Always
           workingDir: /app/services/video_ingest
           command: [python, -m, app.mcp_server]
@@ -154,7 +154,7 @@ spec:
     spec:
       containers:
         - name: video-ingest-worker
-          image: rg.fr-par.scw.cloud/funcscwnspricelessmontalcinhiacgnzi/secure-audio-upload:latest
+          image: rg.fr-par.scw.cloud/scw-registry-namespace/secure-audio-upload:latest
           imagePullPolicy: Always
           workingDir: /app/services/video_ingest
           command: [python, -m, app.worker]

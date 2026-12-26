@@ -38,7 +38,7 @@ disparaîtra au prochain `apply`, sans un mot.
 git push origin <branche>
 
 # 2. Construire, tag immuable, SANS latest (cf. ADR-0006).
-export REGISTRY_NAMESPACE=funcscwnspricelessmontalcinhiacgnzi
+export REGISTRY_NAMESPACE=scw-registry-namespace   # marqueur : mettre le vrai nom, le script refuse celui-ci
 deploy/scripts/build-incluster.sh "$(date +%Y%m%d-%H%M%S)" --no-latest
 
 # 3. Poser le tag DANS le manifeste, puis appliquer.
@@ -80,7 +80,7 @@ Mesuré le 2026-08-30 (`kubectl diff`), un `apply` de cette base ferait, sur
 | les 7 `KEVENT_*_ENABLED` | `true` | **`false`** |
 | `KEVENT_GATEWAY_URL`, `LITELLM_BASE_URL`, `MCR_GATEWAY_URL`, `OIDC_TOKEN_ENDPOINT` | renseignés | **vides** |
 | `LLM_HTTP_TIMEOUT_SECONDS` | posée | **supprimée** |
-| `RABBITMQ_HOST` | `10.10.0.11` | un nom DNS qui ne résout pas d'ici |
+| `RABBITMQ_HOST` | une adresse privée | un nom DNS qui ne résout pas d'ici |
 | `EXTERNAL_CALLBACK_URL` | l'hôte public du dépôt | une adresse `cluster.local` |
 
 Et sur `device-token-authority` : `DEVICE_TOKEN_RETENTION_HOURS` `360` → **`168`** (7 jours
