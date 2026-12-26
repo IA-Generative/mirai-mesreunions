@@ -50,6 +50,9 @@ jobs:
         run: |
           uv venv --clear .venv
           uv pip install -r requirements.txt -r services/video_ingest/requirements.txt pytest==9.0.3
+      - name: Installe les dépendances des tests de l'interface
+        if: matrix.groupe == 'application'
+        run: npm ci --ignore-scripts --no-fund --no-audit --prefix services/mesreunions-web
       # Deux tests écartés : instables. Le versement du brief dans le Drive tourne en tâche de fond et
       # lit parfois le jeton avant l'assertion qui affirme qu'il n'est pas lu. À réécrire.
       - name: Lance les tests

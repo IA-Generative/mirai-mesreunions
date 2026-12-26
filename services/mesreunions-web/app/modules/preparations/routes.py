@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 import requests as req
 from flask import Blueprint, Response, jsonify, request
 
+from libs.shared.app.internal_url import path_segment
+
 from ...shared import (
     get_current_user,
     require_auth,
@@ -413,7 +415,7 @@ def _make_prior_meeting_fetcher(user_sub: str):
 
         if "key_points" in include or "cr" in include:
             audios = request_internal_preparation_api(
-                "GET", f"/api/v1/preparations/{preparation_id}/audio-files",
+                "GET", f"/api/v1/preparations/{path_segment(preparation_id)}/audio-files",
                 params={"user_sub": user_sub},
             )
             for row in (audios or {}).get("audio_files") or []:
@@ -427,7 +429,7 @@ def _make_prior_meeting_fetcher(user_sub: str):
             # la faire remonter dans « consultées récemment », signal qui sert
             # au scoring d'auto-link entre audios et préparations.
             detail = request_internal_preparation_api(
-                "GET", f"/api/v1/preparations/{preparation_id}",
+                "GET", f"/api/v1/preparations/{path_segment(preparation_id)}",
                 params={"user_sub": user_sub, "track_view": "false"},
             )
             content = ((detail or {}).get("preparation") or {}).get("content")
@@ -630,7 +632,7 @@ def _execute_generation(job: dict, *, job_id: "str | None") -> dict:
         try:
             audios_resp = request_internal_device_api(
                 "GET",
-                f"/api/v1/preparations/{series_parent_id}/audio-files",
+                f"/api/v1/preparations/{path_segment(series_parent_id)}/audio-files",
                 params={"user_sub": user_sub},
             )
             for r in (audios_resp or {}).get("audio_files") or []:

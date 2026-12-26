@@ -15,6 +15,7 @@
 
 import './lib/bootstrap.js';  // doit charger avant tout (publie window.ALLOWED_AUDIO_EXTENSIONS etc.)
 import { formatDuration, formatDate } from './utils/format.js';
+import { markdownVersHtml } from './lib/markdown.js';
 
 const impactCache = {};
 const impactLoading = new Set();
@@ -3200,14 +3201,14 @@ function _openCrEditorModal(fileId, data) {
         }
         // Heuristique : si le texte contient des marqueurs markdown
         // structurels (titres ##, listes -, gras **), on le passe par
-        // marked.js. Sinon (typiquement la reformulation = texte continu
+        // lib/markdown.js. Sinon (typiquement la reformulation = texte continu
         // avec retours à la ligne), on le rend en <pre.cr-plain> pour
         // préserver les sauts de ligne sans transformation.
         const looksLikeMarkdown = /^(\s*#{1,6}\s|\s*[-*]\s|\s*\d+\.\s)/m.test(text)
             || /\*\*[^*]+\*\*/.test(text);
         let html;
-        if (looksLikeMarkdown && window.marked) {
-            try { html = window.marked.parse(text); }
+        if (looksLikeMarkdown) {
+            try { html = markdownVersHtml(text); }
             catch (e) { html = `<pre class="cr-plain">${escapeHtml(text)}</pre>`; }
         } else {
             html = `<pre class="cr-plain">${escapeHtml(text)}</pre>`;
