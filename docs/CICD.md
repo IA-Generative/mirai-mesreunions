@@ -16,10 +16,19 @@ la colonne absente.
 
 ## Ce que couvre le déploiement
 
-Le chart [`deploy/helm/mesreunions`](../deploy/helm/mesreunions) décrit la zone interne. Bases, secrets,
-Ingress, politiques réseau et autoscalers sont posés à part. La **zone externe** (dépôt mobile,
-antivirus, normalisation) n'est pas suivie par Argo CD : elle se déploie toujours avec
-`deploy/scripts/`.
+Le chart [`deploy/helm/mesreunions`](../deploy/helm/mesreunions) est installé deux fois, une par zone,
+par le même Argo CD :
+
+| Zone (`zone`) | Composants |
+|---|---|
+| `interne` | web, administration, jetons d'appareil, ingestion, transcription, import vidéo |
+| `externe` | dépôt mobile, antivirus (`clamav-scanner`), normalisation audio, passage vers l'interne |
+
+Une fusion dans `beta` met à jour les deux zones avec la même image, mais **pas au même instant** : pendant
+quelques minutes, l'une peut être en avance. Un changement de message RabbitMQ ou d'API entre les deux
+zones doit donc rester compris par la version précédente.
+
+Bases, files, moteur ClamAV, secrets, Ingress, politiques réseau et autoscalers sont posés à part.
 
 Les valeurs de l'environnement et la configuration d'Argo CD sont dans le dépôt de déploiement,
 privé : aucune adresse réelle ici.
