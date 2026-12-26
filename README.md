@@ -261,6 +261,8 @@ Index `ix_user_audio_watchdog (transcription_status, last_activity_at)` pour sca
 **Tunables env** (defaults entre parenthèses) :
 - `PIPELINE_WATCHDOG_INTERVAL_S` (30) — fréquence du scan
 - `PIPELINE_STALE_THRESHOLD_S` (300) — durée d'inactivité avant qu'une row soit candidate
+- `PIPELINE_HEARTBEAT_INTERVAL_S` (60) — signe de vie pendant tout le traitement, chaîne LLM comprise ; à garder bien en dessous du seuil ci-dessus
+- `PIPELINE_HEARTBEAT_MAX_S` (14400) — au-delà, le signe de vie s'arrête et le watchdog reprend la main
 - `PIPELINE_CLAIM_LEASE_S` (90) — durée de vie d'un claim
 - `PIPELINE_MAX_AGE_HOURS` (168 = 7j) — au-delà, un job bloqué n'est plus repris automatiquement
 - `PIPELINE_WATCHDOG_DISABLED=1` — kill switch (debug)

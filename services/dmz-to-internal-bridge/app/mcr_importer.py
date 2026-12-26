@@ -305,6 +305,7 @@ def _trigger_llm_chain_on_transcript(session_factory, audio_id: str, transcript:
                 _build_llm_client,
                 _run_llm_chain_for_audio,
                 _set_user_audio_status,
+                _signe_de_vie,
             )
         except Exception:
             logger.exception("mcr_importer: cannot import LLM chain helpers; transcript stays raw")
@@ -314,13 +315,14 @@ def _trigger_llm_chain_on_transcript(session_factory, audio_id: str, transcript:
             if llm is None:
                 logger.info("mcr_importer: LiteLLM non configuré, on garde le transcript brut")
                 return
-            chain_updates, chain_status = _run_llm_chain_for_audio(
-                transcript,
-                None,  # pas de speaker_tagged_text
-                llm=llm,
-                glossary_terms=None,  # fallback _GLOSSARY_TERMS statique
-                include_metadata=True,
-            )
+            with _signe_de_vie(audio_id):
+                chain_updates, chain_status = _run_llm_chain_for_audio(
+                    transcript,
+                    None,  # pas de speaker_tagged_text
+                    llm=llm,
+                    glossary_terms=None,  # fallback _GLOSSARY_TERMS statique
+                    include_metadata=True,
+                )
             final_status = (
                 "kevent_completed"
                 if chain_status == "kevent_completed"
