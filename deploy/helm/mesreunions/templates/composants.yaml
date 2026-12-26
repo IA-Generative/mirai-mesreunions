@@ -1,6 +1,9 @@
 {{- $tag := required "image.tag est requis (beta-<sha8> ou pr-<n>-<sha>)" .Values.image.tag }}
+{{- if not (has .Values.zone (list "interne" "externe")) }}
+{{- fail "zone doit valoir interne ou externe" }}
+{{- end }}
 {{- range $nom, $c := .Values.composants }}
-{{- if $c.enabled }}
+{{- if and $c.enabled (eq ($c.zone | default "interne") $.Values.zone) }}
 ---
 apiVersion: apps/v1
 kind: Deployment

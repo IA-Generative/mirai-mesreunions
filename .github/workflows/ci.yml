@@ -75,6 +75,10 @@ jobs:
           helm lint --strict deploy/helm/mesreunions --set image.tag=ci
           helm template mesreunions deploy/helm/mesreunions --set image.tag=ci \
             --set ingress.enabled=true --set ingress.host=mesreunions.example.com > /dev/null
+          # La zone exposée à internet ne reçoit que ses quatre composants.
+          rendu=$(helm template mesreunions deploy/helm/mesreunions --set image.tag=ci --set zone=externe)
+          obtenu=$(yq -N 'select(.kind == "Deployment") | .metadata.name' <<< "$rendu" | sort | xargs)
+          test "$obtenu" = "audio-normalizer clamav-scanner dmz-to-internal-bridge mobile-upload-pwa"
 
   build:
     uses: dnum-mi/fabnum-cicd/.github/workflows/build-docker.yml@v0.25.7

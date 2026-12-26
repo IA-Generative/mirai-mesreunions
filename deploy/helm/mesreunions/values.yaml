@@ -1,9 +1,15 @@
-# Chart de la ZONE INTERNE de Mes réunions. Une seule image sert tous les composants.
+# Chart de Mes réunions. Une seule image sert tous les composants.
+#
+# Deux zones, deux clusters, deux installations de ce chart : `zone` choisit laquelle. Un composant
+# n'est rendu que dans SA zone (`zone` du composant, interne par défaut) : un composant ajouté ici ne
+# peut pas partir par oubli dans la zone exposée à internet.
 #
 # Ce dépôt est public : aucune adresse réelle ici. Ce qui dépend de l'environnement (env, hôte)
 # est fourni par le dépôt de déploiement, et les secrets existent déjà dans le namespace.
 #
 # Hors du chart, posés à part : bases, secrets, politiques réseau, certificats, autoscalers.
+zone: interne        # interne | externe
+
 image:
   repository: ghcr.io/ia-generative/mirai-mesreunions
   tag: ""            # requis : beta-<sha8> ou pr-<n>-<sha>
@@ -140,5 +146,67 @@ composants:
     resources:
       requests: {cpu: 200m, memory: 256Mi}
       limits: {cpu: "1", memory: 1Gi}
+    envFrom: []
+    env: {}
+
+  # --- Zone externe : dépôt depuis le téléphone, antivirus, normalisation audio, passage à l'interne.
+  mobile-upload-pwa:
+    zone: externe
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: mobile-upload-pwa}
+    workingDir: /app/services/mobile-upload-pwa
+    command: [gunicorn, -k, eventlet, -w, "1", --timeout, "300", -b, "0.0.0.0:8081", "app.main:application"]
+    probe: {path: /healthz, port: 8081, livenessDelay: 10}
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+    service: {port: 8081}
+
+  clamav-scanner:
+    zone: externe
+    enabled: true
+    replicas: 1
+    labels: {tier: worker}
+    selector: {app: clamav-scanner}
+    workingDir: /app/services/clamav-scanner
+    command: [python, -m, app.main]
+    strategy: &remplacement-rapide
+      type: RollingUpdate
+      rollingUpdate: {maxSurge: 100%, maxUnavailable: 50%}
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+
+  audio-normalizer:
+    zone: externe
+    enabled: true
+    labels: {tier: worker}
+    selector: {app: audio-normalizer}
+    workingDir: /app/services/audio-normalizer
+    command: [python, -m, app.main]
+    strategy: *remplacement-rapide
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "2", memory: 1Gi}
+    envFrom: []
+    env: {}
+
+  dmz-to-internal-bridge:
+    zone: externe
+    enabled: true
+    labels: {tier: worker}
+    selector: {app: dmz-to-internal-bridge}
+    workingDir: /app/services/dmz-to-internal-bridge
+    command: [python, -m, app.main]
+    strategy: *remplacement-rapide
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
     envFrom: []
     env: {}
