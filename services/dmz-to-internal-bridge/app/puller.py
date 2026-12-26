@@ -68,6 +68,7 @@ from libs.shared.app.config import (
 from libs.shared.app.models import InternalBase, UserAudioFile, Preparation, Meeting
 from libs.shared.app.database import create_session_factory, init_tables
 from libs.shared.app.s3_helper import download_fileobj, upload_fileobj, ensure_bucket, delete_object, object_exists
+from libs.shared.app import retention
 from libs.shared.app.queue_helper import (
     publish_message,
     declare_queues,
@@ -169,7 +170,6 @@ _ORPHAN_MAX_AGE_HOURS = 24
 _ORPHAN_WATCHDOG_INTERVAL_S = 300  # 5 min
 
 INTERNAL_PURGE_INTERVAL_SECONDS = max(60, int(os.getenv("INTERNAL_PURGE_INTERVAL_SECONDS", "86400")))
-INTERNAL_PURGE_MAX_AGE_DAYS = max(1, int(os.getenv("INTERNAL_PURGE_MAX_AGE_DAYS", "7")))
 INTERNAL_PURGE_LOCK_ID = int(os.getenv("INTERNAL_PURGE_LOCK_ID", "910019001"))
 
 EXTERNAL_CALLBACK_URL = os.getenv(
@@ -1741,40 +1741,21 @@ def _drain_internal_pull_queue() -> int:
 
 
 def run_internal_purge_once():
-    """Purge imported files older than configured age from internal DB/S3."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=INTERNAL_PURGE_MAX_AGE_DAYS)
+    """Efface l'audio puis, bien plus tard, la transcription (cf. retention.py)."""
     db = SessionLocal()
-    removed_db = 0
-    removed_s3 = 0
-    skipped_s3 = 0
-    lock_acquired = False
     try:
-        lock_acquired = bool(
-            db.execute(
-                text("SELECT pg_try_advisory_lock(:lock_id)"),
-                {"lock_id": INTERNAL_PURGE_LOCK_ID},
-            ).scalar()
-        )
-        if not lock_acquired:
+        # Verrou de transaction : rendu par le commit ou le rollback, sur la
+        # bonne connexion, donc jamais laissé pris.
+        if not db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:lock_id)"),
+            {"lock_id": INTERNAL_PURGE_LOCK_ID},
+        ).scalar():
             logger.debug("Internal purge skipped (lock busy)")
             return
 
-        stale_files = (
-            db.query(UserAudioFile)
-            .filter(UserAudioFile.created_at < cutoff)
-            .all()
+        stats = retention.purge_internal_audio_files(
+            db, lambda key: delete_object(s3_internal_cfg, key)
         )
-
-        for audio_file in stale_files:
-            try:
-                delete_object(s3_internal_cfg, audio_file.stored_filename)
-                removed_s3 += 1
-            except Exception:
-                skipped_s3 += 1
-                logger.warning("Failed to delete internal object: %s", audio_file.stored_filename)
-
-            db.delete(audio_file)
-            removed_db += 1
 
         # Purge orphan issued_tokens (and their options + non-confirmed devices) :
         #   - expired_unused : expires_at < NOW - 24h grace, never enrolled
@@ -1813,34 +1794,24 @@ def run_internal_purge_once():
             purged_tokens += 1
 
         db.commit()
-        if removed_db or purged_tokens:
+        if stats["rows"] or stats["s3_failed"] or purged_tokens:
             logger.info(
-                "Internal purge done: audio_files=%d (s3_deleted=%d, s3_failed=%d), "
-                "issued_tokens=%d, cutoff=%s",
-                removed_db, removed_s3, skipped_s3, purged_tokens, cutoff.isoformat()
+                "Internal purge done: transcriptions=%d, audio_expired=%d, s3_failed=%d, issued_tokens=%d",
+                stats["rows"], stats["audio"], stats["s3_failed"], purged_tokens,
             )
     except Exception:
         db.rollback()
         logger.exception("Internal purge failed")
     finally:
-        if lock_acquired:
-            try:
-                db.execute(
-                    text("SELECT pg_advisory_unlock(:lock_id)"),
-                    {"lock_id": INTERNAL_PURGE_LOCK_ID},
-                )
-                db.commit()
-            except Exception:
-                db.rollback()
-                logger.warning("Failed to release internal purge lock")
         db.close()
 
 
 def _purge_loop():
     logger.info(
-        "Starting internal purge loop: interval=%ss, max_age=%sd",
+        "Starting internal purge loop: interval=%ss, audio=%sd, transcription=%sd",
         INTERNAL_PURGE_INTERVAL_SECONDS,
-        INTERNAL_PURGE_MAX_AGE_DAYS,
+        retention.AUDIO_RETENTION_DAYS,
+        retention.TRANSCRIPTION_RETENTION_DAYS,
     )
     while True:
         run_internal_purge_once()
@@ -3056,8 +3027,7 @@ def full_reprocess_audio(audio_id: str):
             return jsonify({"error": "not_found"}), 404
         if not uaf.stored_filename:
             return jsonify({"error": "no_audio_path"}), 410
-        # S3-internal probe : si l'audio a été purgé (rétention 7j typique,
-        # cf. INTERNAL_PURGE_MAX_AGE_DAYS) on ne peut plus rejouer Whisper.
+        # S3-internal probe : si l'audio a été purgé (cf. AUDIO_RETENTION_DAYS) on ne peut plus rejouer Whisper.
         try:
             if not object_exists(s3_internal_cfg, uaf.stored_filename):
                 return jsonify({"error": "audio_purged"}), 410

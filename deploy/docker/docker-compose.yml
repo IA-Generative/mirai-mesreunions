@@ -496,7 +496,8 @@ services:
       INTERNAL_API_TOKEN: dev-only-internal-token-CHANGE-ME-IN-PROD
       EXTERNAL_CALLBACK_URL: http://mobile-upload-pwa:8081/api/notify-status
       INTERNAL_PURGE_INTERVAL_SECONDS: "86400"
-      INTERNAL_PURGE_MAX_AGE_DAYS: "7"
+      AUDIO_RETENTION_DAYS: "90"
+      TRANSCRIPTION_RETENTION_DAYS: "1095"
     depends_on:
       postgres-internal:
         condition: service_healthy

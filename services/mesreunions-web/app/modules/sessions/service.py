@@ -139,6 +139,71 @@ def compute_lifecycle_state(session, has_active_device: bool = False) -> str:
 # ── Trash purge ─────────────────────────────────────────────────────────
 
 
+def delete_file_everywhere(db, file_obj: UploadedFile, session_obj: UploadSession) -> int:
+    """Supprime un fichier importé : audio (trois copies), transcription, ligne.
+
+    La transcription part avant la ligne externe, et son échec lève : la ligne
+    reste, l'appelant peut réessayer. Sans cet ordre, une transcription dont
+    l'utilisateur a demandé la suppression resterait 3 ans hors de sa vue.
+    L'audio non effacé est signalé sans bloquer : l'expiration du stockage le
+    rattrape. Ne fait pas le commit. Rend le nombre d'objets S3 effacés.
+    """
+    objects = [
+        (get_s3_upload_cfg(), file_obj.stored_filename),
+        (get_s3_processed_cfg(), file_obj.transcoded_filename),
+        resolve_transferred_storage(db, file_obj),
+    ]
+    deleted = 0
+    for cfg, key in objects:
+        if not (cfg and key):
+            continue
+        try:
+            delete_object(cfg, key)
+            deleted += 1
+        except Exception:
+            logger.warning("suppression : audio non effacé %s", key, exc_info=True)
+
+    # Sans fichier transcodé, rien n'est jamais arrivé en zone interne.
+    if file_obj.transcoded_filename:
+        try:
+            request_internal_device_api(
+                "DELETE", "/api/v1/files/by-session",
+                json_body={
+                    "user_sub": session_obj.user_sub,
+                    "simple_code": session_obj.simple_code,
+                    "original_filename": file_obj.original_filename,
+                    "transcoded_filename": file_obj.transcoded_filename,
+                },
+            )
+        except req.HTTPError as err:
+            if err.response is None or err.response.status_code != 404:
+                raise
+    db.delete(file_obj)
+    return deleted
+
+
+def delete_import_audio(audio_keys) -> None:
+    """Efface l'audio interne des imports que device-token-authority vient de supprimer."""
+    for key in audio_keys or []:
+        try:
+            delete_object(get_s3_internal_cfg(), key)
+        except Exception:
+            logger.warning("import delete: audio non effacé %s", key, exc_info=True)
+
+
+def expired_trash_owners(db) -> list[str]:
+    """Utilisateurs ayant des fichiers à purger, revenus ou non sur le site."""
+    threshold = datetime.now(timezone.utc) - timedelta(days=TRASH_RETENTION_DAYS)
+    rows = (
+        db.query(UploadSession.user_sub)
+        .outerjoin(UploadedFile, UploadedFile.session_id == UploadSession.id)
+        .filter((UploadSession.trashed_at < threshold) | (UploadedFile.trashed_at < threshold))
+        .distinct()
+        .all()
+    )
+    return [user_sub for (user_sub,) in rows]
+
+
 def purge_expired_trash(db, user_sub: str) -> tuple[int, int, int]:
     """Hard-delete des entries en corbeille > TRASH_RETENTION_DAYS."""
     threshold = datetime.now(timezone.utc) - timedelta(days=TRASH_RETENTION_DAYS)
@@ -147,8 +212,6 @@ def purge_expired_trash(db, user_sub: str) -> tuple[int, int, int]:
     objects_deleted = 0
     preparations_purged = 0
     meetings_purged = 0
-    s3_upload_cfg = get_s3_upload_cfg()
-    s3_processed_cfg = get_s3_processed_cfg()
     try:
         result = request_internal_device_api(
             "POST", "/api/v1/preparations/purge",
@@ -164,12 +227,27 @@ def purge_expired_trash(db, user_sub: str) -> tuple[int, int, int]:
             json_body={"user_sub": user_sub, "older_than_days": TRASH_RETENTION_DAYS},
         )
         meetings_purged = int(result.get("purged") or 0)
+        delete_import_audio(result.get("audio_keys"))
     except Exception:
         logger.debug("trash purge: meeting purge relay failed for user=%s",
                      user_sub, exc_info=True)
 
+    def _delete(file_obj, session_obj) -> bool:
+        nonlocal files_purged, objects_deleted
+        try:
+            objects_deleted += delete_file_everywhere(db, file_obj, session_obj)
+        except Exception:
+            logger.warning("trash purge: %s non supprimé, nouvel essai plus tard",
+                           file_obj.id, exc_info=True)
+            return False
+        # Commit par fichier : un échec plus loin ne ressuscite pas une ligne
+        # dont l'audio et la transcription sont déjà partis.
+        db.commit()
+        files_purged += 1
+        return True
+
     trashed_files = (
-        db.query(UploadedFile)
+        db.query(UploadedFile, UploadSession)
         .join(UploadSession, UploadSession.id == UploadedFile.session_id)
         .filter(
             UploadSession.user_sub == user_sub,
@@ -178,27 +256,8 @@ def purge_expired_trash(db, user_sub: str) -> tuple[int, int, int]:
         )
         .all()
     )
-    for f in trashed_files:
-        for cfg, key in (
-            (s3_upload_cfg, f.stored_filename),
-            (s3_processed_cfg, f.transcoded_filename),
-        ):
-            if not key:
-                continue
-            try:
-                delete_object(cfg, key)
-                objects_deleted += 1
-            except Exception:
-                logger.debug("trash purge: S3 delete failed for %s", key, exc_info=True)
-        try:
-            t_cfg, t_key = resolve_transferred_storage(db, f)
-            if t_cfg and t_key:
-                delete_object(t_cfg, t_key)
-                objects_deleted += 1
-        except Exception:
-            logger.debug("trash purge: transferred S3 delete failed for %s", f.id, exc_info=True)
-        db.delete(f)
-        files_purged += 1
+    for f, s in trashed_files:
+        _delete(f, s)
 
     trashed_sessions = (
         db.query(UploadSession)
@@ -210,24 +269,13 @@ def purge_expired_trash(db, user_sub: str) -> tuple[int, int, int]:
         .all()
     )
     for s in trashed_sessions:
-        for f in s.uploads:
-            for cfg, key in (
-                (s3_upload_cfg, f.stored_filename),
-                (s3_processed_cfg, f.transcoded_filename),
-            ):
-                if not key:
-                    continue
-                try:
-                    delete_object(cfg, key)
-                    objects_deleted += 1
-                except Exception:
-                    logger.debug("trash purge (session): S3 delete failed for %s", key, exc_info=True)
-            files_purged += 1
-        db.delete(s)
-        sessions_purged += 1
+        # Liste explicite, sans court-circuit : chaque fichier est tenté.
+        if all([_delete(f, s) for f in list(s.uploads)]):
+            db.expire(s, ["uploads"])
+            db.delete(s)
+            db.commit()
+            sessions_purged += 1
 
-    if sessions_purged or files_purged:
-        db.commit()
     if sessions_purged or files_purged or preparations_purged or meetings_purged:
         logger.info(
             "trash purge: user=%s sessions=%s files=%s s3_objects=%s preparations=%s meetings=%s",

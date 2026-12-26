@@ -510,11 +510,25 @@ positionne `trashed_at` (soft-delete) sur la session et les fichiers
 liés. L'auto-purge à 30 jours est déclenchée paresseusement par
 `api_my_sessions` (premier appel après expiration).
 
-> **Aligner** `EXTERNAL_PURGE_MAX_AGE_HOURS=720` avec
-> `TRASH_RETENTION_DAYS=30` (720 h = 30 j). Si la purge externe tombe
-> en deçà, les items externes disparaissent du S3 / DB DMZ **avant**
-> d'apparaître dans la corbeille, ce qui rend la restauration
-> impossible.
+La suppression définitive emporte aussi la transcription en zone interne.
+Elle couvre les utilisateurs qui ne reviennent pas : tout appel de la liste
+purge les corbeilles échues de tous les utilisateurs.
+
+## Conservation
+
+| Donnée | Durée | Réglage |
+|---|---|---|
+| Transcription, compte rendu, ligne dans la liste | 3 ans | `TRANSCRIPTION_RETENTION_DAYS` (1095) |
+| Audio en zone interne | 3 mois | `AUDIO_RETENTION_DAYS` (90) |
+| Copie de transit en zone externe | 30 jours | `EXTERNAL_PURGE_MAX_AGE_HOURS` (720) |
+| Corbeille | 30 jours | `TRASH_RETENTION_DAYS` (30) |
+
+La même valeur de `AUDIO_RETENTION_DAYS` et `TRANSCRIPTION_RETENTION_DAYS` va
+à `internal-ingester`, `mobile-upload-pwa` et `mesreunions-web`.
+
+Prérequis côté stockage : les comptes de service ont le droit d'effacer des
+objets, et chaque espace porte une règle d'expiration de même durée. Elle
+rattrape les audios qu'aucune ligne ne désigne plus.
 
 ## Modeles De Donnees Utiles
 

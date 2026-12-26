@@ -262,17 +262,17 @@ Index `ix_user_audio_watchdog (transcription_status, last_activity_at)` pour sca
 - `PIPELINE_WATCHDOG_INTERVAL_S` (30) — fréquence du scan
 - `PIPELINE_STALE_THRESHOLD_S` (300) — durée d'inactivité avant qu'une row soit candidate
 - `PIPELINE_CLAIM_LEASE_S` (90) — durée de vie d'un claim
-- `PIPELINE_MAX_AGE_HOURS` (168 = 7j) — aligné sur `INTERNAL_PURGE_MAX_AGE_DAYS` (rétention S3 interne). Au-delà, S3 est purgé, le retry échouera en `audio_purged`
+- `PIPELINE_MAX_AGE_HOURS` (168 = 7j) — au-delà, un job bloqué n'est plus repris automatiquement
 - `PIPELINE_WATCHDOG_DISABLED=1` — kill switch (debug)
 
 **Limites connues** :
 - Resume = full re-submit Kevent (nouveau job, le résultat partiel précédent est jeté). Coût Kevent doublé pour les jobs repris ; acceptable pour des incidents <5/jour.
-- Cap 7 j : un job bloqué depuis >7 j ne sera plus repris (le blob audio interne a probablement été purgé par `INTERNAL_PURGE_MAX_AGE_DAYS`).
+- Cap 7 j : un job bloqué depuis >7 j ne sera plus repris.
 - Le watchdog ne ressuscite pas un fichier dont le blob S3 interne a été purgé — il renvoie `410 audio_purged` côté `_reset_and_resubmit_kevent_pipeline`.
 
 ### 5.6 La corbeille (soft-delete)
 
-DELETE depuis mydevices = soft-delete via `trashed_at`. Auto-purge 30j déclenchée par `api_my_sessions`. **Aligner** `EXTERNAL_PURGE_MAX_AGE_HOURS=720` avec `TRASH_RETENTION_DAYS` sinon les items external sont purgés avant la corbeille.
+DELETE depuis mydevices = soft-delete via `trashed_at`. Auto-purge 30j déclenchée par `api_my_sessions`, transcription comprise. Durées : `docs/ARCHITECTURE.md`, « Conservation ».
 
 ### 5.7 La rétention device = source de vérité
 
@@ -504,9 +504,10 @@ Enrôlement et gestion des appareils autorisés à uploader :
 | Variable | Défaut | Description |
 |---|---|---|
 | `EXTERNAL_PURGE_INTERVAL_SECONDS` | `86400` | Fréquence purge upload portal |
-| `EXTERNAL_PURGE_MAX_AGE_HOURS` | `12` (prod : `720`) | Âge max fichiers externes. **Aligner avec `TRASH_RETENTION_DAYS`** |
+| `EXTERNAL_PURGE_MAX_AGE_HOURS` | `720` | Âge max de la copie audio de transit (zone externe) |
 | `INTERNAL_PURGE_INTERVAL_SECONDS` | `86400` | Fréquence purge interne |
-| `INTERNAL_PURGE_MAX_AGE_DAYS` | `7` | Âge max fichiers internes |
+| `AUDIO_RETENTION_DAYS` | `90` | Conservation de l'audio en zone interne |
+| `TRANSCRIPTION_RETENTION_DAYS` | `1095` | Conservation des transcriptions et de leur ligne dans la liste |
 | `TRASH_RETENTION_DAYS` | `30` | Rétention soft-delete |
 
 ### 10.4 Trigger HTTP optionnel (PULL)
