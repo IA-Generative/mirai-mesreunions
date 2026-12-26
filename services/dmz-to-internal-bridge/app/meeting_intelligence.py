@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Optional
 
 from app.llm_client import LLMClient, LLMError
@@ -64,9 +65,11 @@ def _render(template: str, transcript: str) -> str:
 #   LLM_REWRITE_CHUNK_THRESHOLD : seuil au-dessus duquel on découpe (chars)
 #   LLM_REWRITE_CHUNK_SIZE       : taille cible d'un chunk (chars)
 #   LLM_REWRITE_CHUNK_OVERLAP    : overlap entre 2 chunks consécutifs (chars)
+#   LLM_REWRITE_PARALLEL         : chunks envoyés en même temps (1 = l'un après l'autre)
 _CHUNK_THRESHOLD = int(os.getenv("LLM_REWRITE_CHUNK_THRESHOLD", "50000"))
 _CHUNK_SIZE      = int(os.getenv("LLM_REWRITE_CHUNK_SIZE",      "25000"))
 _CHUNK_OVERLAP   = int(os.getenv("LLM_REWRITE_CHUNK_OVERLAP",   "500"))
+_PARALLEL        = max(1, int(os.getenv("LLM_REWRITE_PARALLEL", "6")))
 
 
 def _chunk_text(text: str, size: int = _CHUNK_SIZE, overlap: int = _CHUNK_OVERLAP) -> list[str]:
@@ -112,7 +115,7 @@ def _run_llm_rewrite(
 
     Pour chaque chunk : appelle llm.chat ; en cas d'échec, garde le texte
     brut du chunk plutôt que de tout perdre. Renvoie la concaténation des
-    sorties ; None si le transcript est vide.
+    sorties, dans l'ordre du texte ; None si le transcript est vide.
     """
     if not transcript.strip():
         return None
@@ -132,22 +135,27 @@ def _run_llm_rewrite(
         "%s: transcript %d chars → %d chunks (size~%d, overlap %d)",
         step_name, len(transcript), len(chunks), _CHUNK_SIZE, _CHUNK_OVERLAP,
     )
-    out_parts: list[str] = []
-    any_success = False
-    for i, ch in enumerate(chunks, 1):
+
+    def _reecrire(i: int, ch: str) -> tuple[str, bool]:
         prompt = prompt_template.replace("{TRANSCRIPT}", ch)
         for k, v in extra_subs.items():
             prompt = prompt.replace(k, v)
         try:
             out = llm.chat(model, [{"role": "user", "content": prompt}])
-            out_parts.append(out or ch)
-            any_success = True
+            return out or ch, True
         except LLMError:
             logger.warning(
                 "%s: chunk %d/%d failed, keeping raw text for this section",
                 step_name, i, len(chunks), exc_info=True,
             )
-            out_parts.append(ch)
+            return ch, False
+
+    # ``map`` rend les morceaux dans l'ordre du texte, quel que soit l'ordre
+    # d'arrivée des réponses.
+    with ThreadPoolExecutor(max_workers=min(_PARALLEL, len(chunks))) as pool:
+        resultats = list(pool.map(_reecrire, range(1, len(chunks) + 1), chunks))
+    out_parts = [texte for texte, _ in resultats]
+    any_success = any(ok for _, ok in resultats)
     if not any_success:
         return None
     return "\n\n".join(out_parts)
