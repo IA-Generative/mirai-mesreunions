@@ -1681,6 +1681,8 @@ async function _openRegenerateModal(fileId, scope) {
                 ? '✓ Régénération lancée — suivez le rail de statut'
                 : '✓ Régénération terminée';
             showToast && showToast(toastMsg, 'success');
+        } else if (resp.status === 409) {
+            alert('Le compte-rendu est déjà en cours de rédaction. Il apparaîtra tout seul dès qu\'il sera prêt.');
         } else {
             alert(`Échec de la régénération : HTTP ${resp.status} — ${data.error || ''}`);
         }
@@ -1860,6 +1862,21 @@ async function _remountCorrectorInPlace(container, fileId) {
     window.scrollTo(0, savedScrollY);
 }
 
+// Le texte brut arrive d'abord, puis le texte par intervenant. L'onglet
+// « Transcription » se remonte à chaque arrivée, et jamais sinon : il peut
+// être en cours de lecture ou de correction.
+function _etatTexte(outputs) {
+    const o = outputs || {};
+    return o['transcript-tagged'] ? 'intervenants' : (o.transcript ? 'brut' : 'aucun');
+}
+function _rafraichirCorrecteurSiTexteNouveau(fileId, outputs) {
+    const bloc = document.querySelector(
+        `.file-detail-corrector-block[data-corrector-for="${CSS.escape(fileId)}"]`
+    );
+    const vu = bloc && bloc.dataset.etatTexte;
+    if (vu && vu !== _etatTexte(outputs)) _remountCorrectorInPlace(bloc, fileId);
+}
+
 async function mountTranscriptCorrector(container) {
     if (!container || container.dataset.correctorMounted === '1') return;
     const fileId = container.getAttribute('data-corrector-for') || '';
@@ -1896,6 +1913,12 @@ async function mountTranscriptCorrector(container) {
     }
     if (!data || !data.available) {
         container.innerHTML = '';   // pas encore prêt — on attend que le pipeline finisse
+        return;
+    }
+    container.dataset.etatTexte = _etatTexte(data.outputs);
+    const enCours = !!(TRANSCRIPT_STATUS_LABELS[(data.transcription_status || '').toLowerCase()] || {}).polling;
+    if (enCours && container.dataset.etatTexte === 'aucun') {
+        container.innerHTML = `<p class="fiche-vide">La transcription n'est pas encore prête. Elle s'affichera ici toute seule.</p>`;
         return;
     }
     // Lazy-load des deux textes utiles : speaker_tagged (priorité) +
@@ -2026,6 +2049,7 @@ async function mountTranscriptCorrector(container) {
         container.innerHTML = `
           <details class="transcript-corrector-fallback" open>
             <summary>📜 Transcription complète (sans blocs interlocuteur)</summary>
+            ${enCours ? '<p class="fiche-aide">Texte brut : l\'identification des intervenants est en cours.</p>' : ''}
             <pre class="transcript-corrector-raw">${escapeHtml(data.transcription_text || data.speaker_tagged_text || '(vide)')}</pre>
           </details>
         `;
@@ -4808,6 +4832,7 @@ function _ficheMarkdown(texte) {
 
 function _ficheHtml(fileId, data, statusBadge, audioOptions) {
     const o = data.outputs || {};
+    const enCours = !!(TRANSCRIPT_STATUS_LABELS[(data.transcription_status || '').toLowerCase()] || {}).polling;
     const id = encodeURIComponent(fileId);
     const lignes = [];
     const inter = [];
@@ -4843,7 +4868,7 @@ function _ficheHtml(fileId, data, statusBadge, audioOptions) {
     const menuDl = lignes.length || inter.length
         ? `<div class="fiche-dl-wrap">
               <button type="button" class="fr-btn" data-fiche-dl aria-haspopup="menu" aria-expanded="false">
-                <span aria-hidden="true">⬇&nbsp;</span>Télécharger le compte-rendu <span aria-hidden="true">&nbsp;▾</span></button>
+                <span aria-hidden="true">⬇&nbsp;</span>${enCours && !o['meeting-cr'] ? 'Télécharger la transcription' : 'Télécharger le compte-rendu'} <span aria-hidden="true">&nbsp;▾</span></button>
               <div class="fiche-dl-menu" role="menu" hidden>${lignes.join('')}${interHtml}</div>
            </div>`
         : '';
@@ -4857,13 +4882,13 @@ function _ficheHtml(fileId, data, statusBadge, audioOptions) {
     const panneauCr = (kp || crMd)
         ? `${kp ? `<h3 class="fiche-h">En bref</h3><div class="fiche-enbref fiche-cr">${_ficheMarkdown(kp)}</div>` : ''}
            ${crMd ? `<div class="fiche-cr">${_ficheMarkdown(crMd)}</div>` : ''}`
-        : `<p class="fiche-vide">Le compte-rendu n'est pas encore prêt. Il apparaîtra ici dès la fin du traitement.</p>`;
+        : `<p class="fiche-vide">Le compte-rendu n'est pas encore prêt. Il apparaîtra ici dès la fin du traitement.${enCours && o['transcript'] ? ' La transcription, elle, se lit déjà dans son onglet.' : ''}</p>`;
     // L'onglet « Pour les absents » est TOUJOURS là : une réunion sans résumé
     // pour les absents le dit et propose de le rédiger, au lieu de faire
     // disparaître l'onglet sans explication (vu en service le 22/09 : l'étape
     // était désactivée côté chaîne, l'onglet n'apparaissait jamais).
     const aAbsents = !!o['absentee'];
-    const traite = !!(o['meeting-cr'] || o['transcript']);
+    const traite = !enCours && !!(o['meeting-cr'] || o['transcript']);
     const panneauAbsents = aAbsents
         ? '<p class="fiche-vide">Chargement…</p>'
         : (traite
@@ -5010,8 +5035,13 @@ async function loadTranscriptStatus(fileId, container) {
         }
         const status = (data.transcription_status || '').toLowerCase();
         const engine = data.transcription_engine || '';
-        const meta = TRANSCRIPT_STATUS_LABELS[status] || { label: status || 'Statut inconnu', polling: false };
+        let meta = TRANSCRIPT_STATUS_LABELS[status] || { label: status || 'Statut inconnu', polling: false };
         const isInProgress = meta.polling;
+        // Le texte arrive avant le compte-rendu : le dire, et l'afficher.
+        const texteLisible = !!(data.outputs || {}).transcript;
+        if (isInProgress && texteLisible && status !== 'kevent_reprocessing') {
+            meta = { label: 'Transcription prête — compte-rendu en cours de rédaction', polling: true };
+        }
         // Met aussi à jour la 4e étape du chemin de fer dans la session.
         updateTranscribeRail(fileId, engine, status);
 
@@ -5300,6 +5330,7 @@ async function loadTranscriptStatus(fileId, container) {
         if (persistent) {
             container.innerHTML = _ficheHtml(fileId, data, statusBadge, audioOptions);
             _ficheMonter(fileId, container, data);
+            _rafraichirCorrecteurSiTexteNouveau(fileId, outputs);
         } else {
             container.innerHTML = `${statusBadge}${subtitle}${dropdownBlock}`;
         }
@@ -5415,7 +5446,8 @@ async function loadTranscriptStatus(fileId, container) {
                 // touchera plus les widgets non-pollables et videra leur texte
                 // — ça évite "⏳ Réservation de la file…" qui restait sur les
                 // fichiers passés à kevent_failed/_completed/_partially.
-                const isPollable = !_TERMINAL_TS.has(status);
+                // Plus rien à attendre de la file une fois les intervenants identifiés.
+                const isPollable = !_TERMINAL_TS.has(status) && !outputs['transcript-tagged'];
                 document.querySelectorAll(
                     `[data-queue-hint-for="${fileId}"]`
                 ).forEach((el) => {
