@@ -4,9 +4,18 @@
 // persistant et indépendant des onglets. Interroge la partition perso de
 // l'utilisateur côté serveur (POST /api/rag/query) ; bouton « Indexer mes
 // réunions » (POST /api/rag/ingest). Ne se révèle que si le RAG est
-// configuré (GET /api/rag/status → configured), sinon reste inerte.
+// configuré (GET /api/rag/status → configured).
+//
+// Depuis le 2026-09-22 la bulle est le SEUL point d'entrée (le bouton de
+// l'en-tête de l'onglet, redondant, a été retiré) : elle est donc toujours
+// montée, et quand le service n'est pas disponible elle le dit sur elle-même
+// (« · indisponible ») au lieu de disparaître. Chaque changement d'état est
+// annoncé par l'événement `mesreunions:rag-status` sur document.
+
+import { aplatirSource } from './sources-openrag.js';
 
 let _open = false;
+let _state = 'pending';     // 'pending' (statut en cours de lecture) | 'ready' | 'unavailable'
 let _busy = false;
 const _history = [];        // [{role:'user'|'assistant', content}]
 let _els = null;
@@ -61,6 +70,8 @@ function _ensureStyles() {
       padding:.6rem .9rem;font:600 .9rem/1 Marianne,system-ui,sans-serif;cursor:pointer;
       box-shadow:0 4px 14px rgba(0,0,0,.25);}
     #rag-fab:hover{background:#1212a0;}
+    #rag-fab.is-unavailable{background:#666;}
+    #rag-fab .rag-ind{font-weight:400;opacity:.85;font-size:12px;}
     #rag-fab svg{width:18px;height:18px;}
     #rag-panel{position:fixed;right:1.1rem;bottom:1.1rem;z-index:9999;width:min(420px,94vw);
       height:min(620px,82vh);background:#fff;border:1px solid #ddd;border-radius:12px;
@@ -105,7 +116,8 @@ function _addMsg(role, html, sources) {
   if (sources && sources.length) {
     const seen = new Set();
     const chips = [];
-    for (const s of sources) {
+    for (const brute of sources) {
+      const s = aplatirSource(brute);
       const meta = (s && s.metadata) || {};
       // L'uaf_id (= user_audio_files.id, UUID à tirets) est l'id passé à
       // showFileDetail. On le cherche dans le metadata enrichi, puis sur la
@@ -225,7 +237,7 @@ function _build() {
   const fab = document.createElement('button');
   fab.id = 'rag-fab';
   fab.type = 'button';
-  fab.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Interroger mes réunions`;
+  fab.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Interroger mes réunions<span data-rag-ind class="rag-ind"></span>`;
 
   const panel = document.createElement('div');
   panel.id = 'rag-panel';
@@ -257,7 +269,14 @@ function _build() {
     count: panel.querySelector('[data-rag-count]'),
   };
 
-  fab.addEventListener('click', () => _toggle(true));
+  fab.addEventListener('click', () => {
+    if (_state === 'unavailable') {
+      const msg = "Interroger mes réunions n'est pas disponible pour le moment : le service n'est pas configuré.";
+      if (window.showToast) window.showToast(msg, 'info'); else window.alert(msg);
+      return;
+    }
+    _toggle(true);
+  });
   panel.querySelector('[data-rag-close]').addEventListener('click', () => _toggle(false));
   _els.send.addEventListener('click', _send);
   _els.ingest.addEventListener('click', _ingest);
@@ -276,14 +295,45 @@ function _build() {
   });
 }
 
+function _setState(state) {
+  _state = state;
+  if (_els && _els.fab) {
+    const off = state === 'unavailable';
+    _els.fab.classList.toggle('is-unavailable', off);
+    _els.fab.title = off
+      ? "Le service qui répond aux questions sur vos réunions n'est pas disponible pour le moment."
+      : 'Poser une question sur le contenu de vos réunions (décisions, sujets, participants…)';
+    const ind = _els.fab.querySelector('[data-rag-ind]');
+    if (ind) ind.textContent = off ? ' · indisponible' : '';
+  }
+  try {
+    document.dispatchEvent(new CustomEvent('mesreunions:rag-status', { detail: { state } }));
+  } catch (e) { /* non bloquant */ }
+}
+
+// État du service, pour les boutons qui ouvrent le widget depuis l'écran.
+export function chatWidgetState() { return _state; }
+
+// Ouvre le panneau « Interroger mes réunions ». Renvoie false si le widget
+// n'est pas monté (RAG non configuré, ou statut pas encore connu).
+export function openChatWidget() {
+  if (!_els || _state === 'unavailable') return false;
+  _toggle(true);
+  return true;
+}
+// Pour la fiche d'une réunion (« ⋯ › Poser une question »), rendue par legacy.js.
+window.ouvrirQuestions = openChatWidget;
+
 export async function initChatWidget() {
-  // Ne révèle le widget que si le RAG est configuré côté serveur.
+  if (!document.getElementById('rag-fab')) _build();  // toujours montée
   let status = {};
   try {
     const r = await fetch('/api/rag/status', { credentials: 'same-origin' });
     status = await r.json().catch(() => ({}));
-  } catch (e) { return; }
-  if (!status || status.configured !== true) return;  // inerte si non configuré
-  if (document.getElementById('rag-fab')) return;       // déjà monté
-  _build();
+  } catch (e) { _setState('unavailable'); return; }
+  if (!status || status.configured !== true) {        // la bulle le dit
+    _setState('unavailable');
+    return;
+  }
+  _setState('ready');
 }

@@ -219,10 +219,14 @@ function renderBriefBody(brief_json) {
   const parts = [];
   const objective = (bj.objective_reformulated || '').trim();
   const context = (bj.context_recap || '').trim();
-  if (objective || context) {
+  const successCriteria = (((bj._meta || {}).success_criteria) || '').trim();
+  if (objective || context || successCriteria) {
     let html = '<section class="brief-section"><h3 class="brief-section-title"><span class="brief-section-icon">🎯</span>Objectif &amp; contexte</h3>';
     if (objective) html += `<p class="brief-objective">${esc(objective)}</p>`;
     if (context) html += `<p class="brief-context" style="margin-top:0.5rem;">${esc(context)}</p>`;
+    if (successCriteria) {
+      html += `<p class="brief-success-criteria">À la fin de la réunion : ${esc(successCriteria)}</p>`;
+    }
     html += '</section>';
     parts.push(html);
   }
@@ -285,6 +289,19 @@ function renderBriefBody(brief_json) {
     html += '</ul></section>';
     parts.push(html);
   }
+  const recos = (Array.isArray(bj.ai_recommendations) ? bj.ai_recommendations : [])
+    .filter((r) => r && typeof r === 'object' && (r.suggestion || '').trim());
+  if (recos.length) {
+    let html = '<section class="brief-section"><h3 class="brief-section-title"><span class="brief-section-icon">💡</span>Recommandations</h3>'
+      + '<p class="brief-reco-intro">Suggestions issues de la recherche sur les réunions — à prendre ou à laisser.</p>'
+      + '<ul class="brief-list brief-list-recos">';
+    recos.forEach((r) => {
+      const why = (r.rationale || '').trim();
+      html += `<li>${esc((r.suggestion || '').trim())}${why ? `<span class="brief-reco-why">${esc(why)}</span>` : ''}</li>`;
+    });
+    html += '</ul></section>';
+    parts.push(html);
+  }
   if (!parts.length) return '<p class="brief-empty">Aucun contenu structuré dans ce brief.</p>';
   return parts.join('');
 }
@@ -299,7 +316,13 @@ function _applyBriefPayload(briefId, d) {
   _currentBrief = b;
   if (titleEl) titleEl.textContent = b.title || b.subject || '(sans titre)';
   const created = (b.created_at || '').slice(0, 16).replace('T', ' ');
-  if (metaEl) metaEl.textContent = `Créé le ${created} · rôle: ${b.role || '—'} · durée: ${b.duration_minutes || '—'} min`;
+  // Une ligne de méta lisible (2026-09-22) : durée · rôle · date de création.
+  if (metaEl) {
+    const m = Number(b.duration_minutes) || 0;
+    const duree = m ? (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}` : `${m} min`) : '';
+    const cree = created ? `préparé le ${created.slice(8, 10)}/${created.slice(5, 7)} à ${created.slice(11, 16)}` : '';
+    metaEl.textContent = [duree, (b.role || '').trim(), cree].filter(Boolean).join(' · ');
+  }
   const content = b.content || b.brief_json || {};
   if (bodyEl) bodyEl.innerHTML = renderBriefBody(content);
   fillAmendForm(content);
@@ -370,7 +393,7 @@ async function _saveDetailRecurrence() {
     }
   }
   if (btn) btn.disabled = true;
-  if (status) status.textContent = 'Enregistrement…';
+  if (status) status.textContent = 'Sauvegarde…';
   try {
     const body = { is_recurring: isRecurring, recurrence_rule: recurrenceRule };
     const r = await fetch(`/api/preparations/${_briefDetailId}/amend`, {
@@ -417,7 +440,7 @@ async function _saveDetailThemes() {
   if (!root) return;
   const themes = _serializeThemesChips(root);
   if (btn) btn.disabled = true;
-  if (status) status.textContent = 'Enregistrement…';
+  if (status) status.textContent = 'Sauvegarde…';
   try {
     const r = await fetch(`/api/preparations/${_briefDetailId}/amend`, {
       method: 'POST',
@@ -463,7 +486,7 @@ async function _toggleSendCrEmail(ev) {
   const status = document.getElementById('brief-detail-emails-status');
   if (!toggle) return;
   const newVal = !!toggle.checked;
-  if (status) status.textContent = 'Enregistrement…';
+  if (status) status.textContent = 'Sauvegarde…';
   toggle.disabled = true;
   try {
     const r = await fetch(`/api/preparations/${_briefDetailId}/amend`, {
@@ -559,8 +582,10 @@ async function _commitTargetDate() {
   }
   save.disabled = true;
   try {
+    // PUT (le blueprint n'exposait pas PATCH → 405 systématique sur la
+    // sauvegarde de la date cible ; le back accepte désormais les deux).
     const resp = await fetch(`/api/preparations/${encodeURIComponent(_briefDetailId)}`, {
-      method: 'PATCH',
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target_meeting_date: payloadValue }),
     });
@@ -636,7 +661,7 @@ async function _saveDetailParticipants() {
   const participants = serializeParticipantsContainer(list);
   const btn = document.getElementById('brief-detail-participants-save-btn');
   if (btn) btn.disabled = true;
-  if (status) status.textContent = 'Enregistrement…';
+  if (status) status.textContent = 'Sauvegarde…';
   try {
     const r = await fetch(`/api/preparations/${_briefDetailId}/participants`, {
       method: 'POST',
@@ -1643,7 +1668,7 @@ function _openGlossaryModal() {
   cancel.addEventListener('click', closePrepModal);
   const save = document.createElement('button');
   save.type = 'button'; save.className = 'fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left';
-  save.textContent = 'Enregistrer';
+  save.textContent = 'Sauvegarder';
   save.addEventListener('click', _saveGlossaryModal);
   foot.appendChild(cancel);
   foot.appendChild(save);
@@ -1911,11 +1936,11 @@ function _onPanelClick(ev) {
       return;
     }
     case 'open-link-audio-modal':
-      ev.preventDefault(); _openLinkAudioModal(); return;
+      ev.preventDefault(); { const m = document.getElementById('brief-detail-more-menu'); if (m) m.style.display = 'none'; } _openLinkAudioModal(); return;
     case 'open-glossary-modal':
-      ev.preventDefault(); _openGlossaryModal(); return;
+      ev.preventDefault(); { const m = document.getElementById('brief-detail-more-menu'); if (m) m.style.display = 'none'; } _openGlossaryModal(); return;
     case 'open-prepare-next-modal':
-      ev.preventDefault(); _openPrepareNextModal(); return;
+      ev.preventDefault(); { const m = document.getElementById('brief-detail-more-menu'); if (m) m.style.display = 'none'; } _openPrepareNextModal(); return;
     case 'open-series-occurrence': {
       ev.preventDefault();
       const occId = actionEl.getAttribute('data-occurrence-id');

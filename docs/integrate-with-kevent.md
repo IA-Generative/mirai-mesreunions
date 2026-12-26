@@ -138,6 +138,7 @@ Tous validés depuis la VM build-vm — cf
 | `KEVENT_OOB_CLEANING_ENABLED` | `false` | active le nettoyage OOB via LLM |
 | `KEVENT_REFORMULATION_ENABLED` | `false` | active la reformulation discours indirect |
 | `KEVENT_MEETING_ANALYSIS_ENABLED` | `false` | active l'analyse 5 sections |
+| `KEVENT_ABSENTEE_SUMMARY_ENABLED` | `false` | active le résumé « Pour les absents » (150-300 mots). ⚠ Oublié en prod-bêta jusqu'au 2026-09-22 (aucun résumé produit, onglet invisible) : posé à `true` sur `internal-ingester` par `kubectl set env` |
 | `KEVENT_GLOSSARY_CORRECTION_ENABLED` | `false` | active la correction LLM des sigles via glossaire (cf section *Glossaire* ci-dessous) |
 | `KEVENT_GLOSSARY_DIR` | `/app/glossaire` | dossier des fichiers de glossaire (`.md`/`.txt`/`.json`) lus au démarrage du worker |
 | `KEVENT_GLOSSARY_MAX_TERMS_PER_CALL` | `200` | nombre max de termes pertinents passés au LLM par appel (filtre `glossary_loader.filter_relevant`) |
@@ -154,6 +155,7 @@ Tous validés depuis la VM build-vm — cf
 | `LLM_MODEL_SMALL` | `chat-small` | modèle pour speaker naming |
 | `LLM_MODEL_MEDIUM` | `mistral-small-24b` | modèle pour cleaning + reformulation |
 | `LLM_MODEL_LARGE` | `gptoss-120b` | modèle pour meeting analysis |
+| `LLM_MODEL_FALLBACKS` | `chat,gptoss-120b` | modèles de repli, dans l'ordre, quand le hub répond `400 Invalid model name` pour le modèle demandé. Le catalogue du hub bouge sans préavis (2026-08-25 : `gpt-oss-120b` → `gptoss-120b` ; 2026-09-16 : `mistral-small-24b` et `chat-small` refusés pour notre clé) et un nom inconnu ne se voit qu'au premier appel — chaque étape rendait vide et le compte-rendu sortait « partiel ». Le nom refusé est mémorisé par processus (un seul détour 400), et journalisé en WARNING : corriger ensuite `LLM_MODEL_*`. Vide = aucun repli. |
 | `LLM_HTTP_TIMEOUT_SECONDS` | `180` | timeout par appel LLM |
 
 ## Activation séquencée en production

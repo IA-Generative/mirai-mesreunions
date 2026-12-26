@@ -5,8 +5,10 @@
 // n'a pas réussi à se brancher).
 //
 // Design (cf. spec utilisateur 2026-05-17) :
-//   • Header séparé de la liste : titre + compteur + tri date + 2 boutons
-//     d'import (fichiers / dossier). La purge n'apparaît qu'en mode bulk
+//   • Header séparé de la liste : trois actions principales avec icône
+//     (consulter / apporter ou enregistrer une réunion — menu qui regroupe
+//     les sources d'import — / interroger mes réunions) et un menu « Plus
+//     d'actions ». La purge n'apparaît qu'en mode bulk
 //     (touche Alt enfoncée + au moins 1 fichier sélectionné).
 //   • Liste : 1 ligne par fichier, grille à colonnes fixes pour empêcher
 //     tout chevauchement. Pastille status SVG inline (animée si pipeline
@@ -203,45 +205,184 @@ function resolveTitle(file) {
 
 // ── Rendu HTML ────────────────────────────────────────────────────────
 
+// Menu déroulant ouvert dans l'en-tête ('add' | 'more' | '') — survit aux
+// re-render de la liste (poll 15 s) pour ne pas refermer un menu sous le
+// curseur de l'utilisateur.
+let _openMenu = '';
+
+// Nombre de réunions en échec dans la liste connue : c'est le compteur du
+// bouton « Relancer ». Les réunions « bloquées » (sans activité depuis 5 min)
+// sont décidées par le serveur au clic ; ici on ne compte que ce que la
+// pastille de la ligne dit déjà (kind === 'error').
+function _nbEnEchec() {
+  let n = 0;
+  for (const sess of (_lastSessions || [])) {
+    if (typeof sess.id === 'string' && sess.id.startsWith('yt-')) continue;
+    for (const f of (sess.uploads || [])) {
+      const st = resolveStatus(f);
+      if (st && st.kind === 'error') n++;
+    }
+  }
+  return n;
+}
+
+// La carte « Enregistrez vos réunions depuis votre téléphone », sous la liste,
+// tant qu'aucun téléphone n'est associé (tabs/devices.js publie le compte).
+function _carteTelephoneHtml() {
+  const n = window.__mesreunionsTelephones;
+  if (n === undefined || n > 0) return '';
+  return `<div class="mr-carte-tel" data-mr-carte-tel>
+    <div class="mr-tel" aria-hidden="true">📱</div>
+    <div>
+      <b>Enregistrez vos réunions depuis votre téléphone</b>
+      <p>Associez-le une fois : ses enregistrements arrivent directement ici, transcrits et résumés. Aucun téléphone n'est associé pour le moment.</p>
+      <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-action="meetings-new:record-with-phone">Voir comment ça marche</button>
+    </div>
+  </div>`;
+}
+
+function _menuHtml(id, items) {
+  const open = _openMenu === id;
+  return `<ul class="mt-menu" id="mt-menu-${id}" role="menu" ${open ? '' : 'hidden'}>
+      ${items.join('')}
+    </ul>`;
+}
+
 function renderHeader() {
-  // Pt0 : haut compact — pas de titre « Mes réunions » (redondant avec
-  // l'onglet), le compteur part dans la toolbar. Le rappel Alt est relocalisé
-  // à droite des boutons d'import.
-  return `<div class="meetings-tab-header">
-    <div class="meetings-tab-actions">
-      <button type="button" class="fr-btn fr-btn--sm"
+  // Deux boutons, depuis le 2026-09-22 : « Importer une réunion ▾ » (toutes
+  // les sources, téléphone compris) et « Relancer (n) ». « Consulter mes
+  // réunions » menait à la liste qu'on a sous les yeux ; « Interroger mes
+  // réunions » doublonnait le bouton flottant (lib/chat-widget.js), qui
+  // porte désormais l'état « indisponible ». Le mode avancé n'existe plus.
+  // Tous les data-action historiques sont conservés.
+  const addOpen = _openMenu === 'add';
+  const nbEchec = _nbEnEchec();
+  const addItems = [
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
               data-action="meetings-new:pick-files"
               title="Importer un ou plusieurs fichiers audio">
-        + Importer
-      </button>
-      <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
+        <span class="fr-icon-upload-line fr-icon--sm" aria-hidden="true"></span> Importer un fichier audio
+      </button></li>`,
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
               data-action="meetings-new:pick-folder"
               title="Importer un dossier entier (tous les audios à l'intérieur)">
-        + Dossier
-      </button>
-      <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
-              data-action="meetings-new:import-from-mcr"
-              title="Importer une ou plusieurs réunions depuis compte-rendu.mirai">
-        📥 Depuis MCR
-      </button>
-      <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
+        <span class="fr-icon-folder-2-line fr-icon--sm" aria-hidden="true"></span> Importer un dossier audio
+      </button></li>`,
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
               data-action="meetings-new:youtube-import"
               title="Importer une vidéo YouTube par URL — sous-titres prioritaires, ASR Whisper en fallback">
-        🎬 YouTube
-      </button>
-      <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
+        <span aria-hidden="true">🎬</span> Depuis YouTube
+      </button></li>`,
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
+              data-action="meetings-new:import-from-mcr"
+              title="Importer une ou plusieurs réunions depuis compte-rendu.mirai">
+        <span aria-hidden="true">📥</span> Depuis compte-rendu.mirai
+      </button></li>`,
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
               data-action="meetings-new:lasuite-import"
               title="Importer une visio ou un transcript depuis La Suite numérique (bientôt disponible)">
-        ${_LASUITE_LOGO}La Suite
-      </button>
-      <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary"
+        ${_LASUITE_LOGO}Depuis La Suite numérique <span class="mt-menu-soon">(bientôt)</span>
+      </button></li>`,
+    `<li role="none" class="mt-menu-sep"></li>`,
+    `<li role="none"><button type="button" role="menuitem" class="mt-menu-item"
+              data-action="meetings-new:record-with-phone"
+              title="Votre téléphone enregistre ; associé une fois, ses enregistrements arrivent ici, transcrits et résumés.">
+        <span class="fr-icon-smartphone-line fr-icon--sm" aria-hidden="true"></span> Enregistrer directement avec mon téléphone
+        ${window.__mesreunionsTelephones === 0 ? '<span class="mt-menu-soon">(première fois)</span>' : ''}
+      </button></li>`,
+  ];
+  return `<div class="meetings-tab-header">
+    <div class="meetings-tab-actions meetings-main-actions" role="group" aria-label="Actions principales">
+      <div class="mt-menu-wrap" data-mt-menu-wrap="add">
+        <button type="button" class="fr-btn fr-btn--icon-left fr-icon-add-circle-line"
+                data-action="meetings-new:toggle-menu" data-menu="add"
+                aria-haspopup="menu" aria-controls="mt-menu-add"
+                aria-expanded="${addOpen ? 'true' : 'false'}">
+          Importer une réunion <span aria-hidden="true">▾</span>
+        </button>
+        ${_menuHtml('add', addItems)}
+      </div>
+      <button type="button" class="fr-btn fr-btn--tertiary mt-relancer${nbEchec ? '' : ' mt-relancer--zero'}"
               data-action="meetings-new:resume-stuck"
-              title="Relancer les réunions bloquées (sans activité depuis 5min) OU en échec">
-        🔄 Relancer
+              title="${nbEchec ? `Relancer les ${nbEchec} réunion${nbEchec > 1 ? 's' : ''} en échec, et celles bloquées sans activité depuis 5 min` : 'Relancer les réunions bloquées (sans activité depuis 5 min) ou en échec'}">
+        🔄 Relancer <span class="mt-relancer-nb" aria-label="${nbEchec} en échec">${nbEchec}</span>
       </button>
       <span class="meetings-tab-althint">Maintenez <kbd>Alt</kbd> pour sélectionner plusieurs réunions</span>
     </div>
   </div>`;
+}
+
+// Ouvre/ferme un menu de l'en-tête sans re-render de la liste.
+function _setMenuOpen(id, focusFirst) {
+  _openMenu = id || '';
+  document.querySelectorAll('.meetings-tab-header [data-mt-menu-wrap]').forEach((wrap) => {
+    const key = wrap.getAttribute('data-mt-menu-wrap');
+    const open = key === _openMenu;
+    const menu = wrap.querySelector('.mt-menu');
+    const btn = wrap.querySelector('[data-action="meetings-new:toggle-menu"]');
+    if (menu) menu.hidden = !open;
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && focusFirst && menu) {
+      const first = menu.querySelector('[role^="menuitem"]');
+      if (first) first.focus();
+    }
+  });
+}
+
+function _closeMenus(returnFocus) {
+  const was = _openMenu;
+  if (!was) return;
+  _setMenuOpen('');
+  if (returnFocus) {
+    const btn = document.querySelector(`.meetings-tab-header [data-menu="${was}"]`);
+    if (btn) btn.focus();
+  }
+}
+
+// Clavier dans un menu ouvert : Échap referme, flèches parcourent.
+function _onMenuKeyDown(e) {
+  if (!_openMenu) return;
+  const menu = document.getElementById('mt-menu-' + _openMenu);
+  if (!menu) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    _closeMenus(true);
+    return;
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = Array.from(menu.querySelectorAll('[role^="menuitem"]'));
+  if (!items.length) return;
+  e.preventDefault();
+  const i = items.indexOf(document.activeElement);
+  const next = e.key === 'ArrowDown'
+    ? items[(i + 1) % items.length]
+    : items[(i - 1 + items.length) % items.length];
+  next.focus();
+}
+
+// Clic hors d'un menu ouvert → on le referme.
+function _onDocClickCloseMenus(e) {
+  if (!_openMenu) return;
+  if (e.target && e.target.closest && e.target.closest('[data-mt-menu-wrap]')) return;
+  _setMenuOpen('');
+}
+
+// Met à jour le bouton « Interroger » quand le statut du RAG arrive (le
+// premier rendu de la liste peut précéder la réponse de /api/rag/status).
+// Le compte de téléphones arrive après le premier rendu : la carte « depuis
+// votre téléphone » et la mention « (première fois) » se relisent.
+function _onTelephones() {
+  const container = document.getElementById('sessions-list');
+  if (!container || !container.querySelector('.meetings-tab-header')) return;
+  const carte = container.querySelector('[data-mr-carte-tel]');
+  const html = _carteTelephoneHtml();
+  if (carte && !html) carte.remove();
+  else if (!carte && html) container.insertAdjacentHTML('beforeend', html);
+}
+
+function _onRagStatus() {
+  // Depuis le 2026-09-22 l'état du service de questions se lit sur le bouton
+  // flottant lui-même (lib/chat-widget.js) : rien à re-rendre ici.
 }
 
 // Boutons d'action en lot (réutilisés dans la toolbar quand ≥1 sélection).
@@ -565,7 +706,7 @@ function renderRow(file, session) {
 function renderEmpty() {
   return `<div class="meetings-tab-empty">
     <p><strong>Vous n'avez pas encore importé de réunion.</strong></p>
-    <p>Cliquez sur <em>+ Importer</em> ci-dessus pour démarrer, ou enrôlez un téléphone depuis l'onglet <em>Mes appareils</em>.</p>
+    <p>Cliquez sur <em>Importer une réunion</em> ci-dessus : un fichier audio, un dossier, une vidéo — ou enregistrez directement avec votre téléphone.</p>
   </div>`;
 }
 
@@ -662,6 +803,23 @@ function _ensureListStyles() {
     .meetings-tab-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;}
     .meetings-tab-althint{font-size:.72rem;color:#8a8a8a;margin-left:auto;white-space:nowrap;}
     .meetings-tab-althint kbd{background:#eee;border:1px solid #ccc;border-radius:3px;padding:0 .25rem;}
+    /* Actions principales + menus déroulants de l'en-tête */
+    .mt-menu-wrap{position:relative;display:inline-block;}
+    .mt-menu{position:absolute;top:100%;left:0;margin:.25rem 0 0;padding:.3rem 0;list-style:none;
+      min-width:280px;background:#fff;border:1px solid #cbd5e1;border-radius:.3rem;
+      box-shadow:0 10px 30px rgba(0,0,0,.15);z-index:50;font-size:.875rem;}
+    .mt-menu[hidden]{display:none;}
+    .mt-menu li{padding:0;margin:0;}
+    .mt-menu-item{display:flex;align-items:center;gap:.45rem;width:100%;text-align:left;
+      background:transparent;border:0;padding:.45rem .8rem;cursor:pointer;color:#161616;}
+    .mt-menu-item:hover,.mt-menu-item:focus{background:#eef2ff;}
+    .mt-menu-soon{color:#666;font-size:.78rem;}
+    .mt-menu-sep{border-top:1px solid #e5e5e5;margin:.3rem 0;}
+    /* « Relancer (n) » : tertiaire, le compteur en pastille ; grisé à zéro. */
+    .mt-relancer-nb{font-size:.7rem;font-weight:700;border-radius:10px;padding:0 .45rem;
+      background:#fee7c9;color:#b34000;margin-left:.15rem;}
+    .mt-relancer--zero{color:#666 !important;}
+    .mt-relancer--zero .mt-relancer-nb{background:#f0f0f0;color:#929292;}
     /* Pt1 : toolbar unifiée (compteur/sélection + tri liens + bulk) */
     .meetings-tab-toolbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.1rem 0 .5rem;font-size:.8125rem;}
     .mt-count{color:#666;white-space:nowrap;}
@@ -777,7 +935,14 @@ export function renderList(sessions) {
   // poll 15s ou un re-render renvoie l'utilisateur en haut).
   const _prevList = container.querySelector('.meetings-tab-list');
   const _prevScroll = _prevList ? _prevList.scrollTop : 0;
-  container.innerHTML = `${headerHtml}${toolbarHtml}<div class="meetings-tab-list">${listHtml}</div>${paginationHtml}`;
+  // Menu de l'en-tête ouvert : on garde l'en-tête tel quel (focus compris)
+  // au lieu de le reconstruire sous les yeux de l'utilisateur.
+  const _prevHeader = _openMenu ? container.querySelector('.meetings-tab-header') : null;
+  container.innerHTML = `${headerHtml}${toolbarHtml}<div class="meetings-tab-list">${listHtml}</div>${paginationHtml}${_carteTelephoneHtml()}`;
+  if (_prevHeader) {
+    const _newHeader = container.querySelector('.meetings-tab-header');
+    if (_newHeader) _newHeader.replaceWith(_prevHeader);
+  }
   const _newList = container.querySelector('.meetings-tab-list');
   if (_newList && _prevScroll) _newList.scrollTop = _prevScroll;
   // Borne la hauteur du scroller au viewport (cf _sizeScroller).
@@ -962,6 +1127,21 @@ function updateRowStatus(fileId) {
   if (titleEl) {
     titleEl.textContent = resolveTitle(file);
   }
+  _majCompteurRelancer();
+}
+
+// Le compteur de « Relancer (n) » suit les statuts qui arrivent après le
+// rendu (pré-fetch de transcript-status), sans reconstruire l'en-tête.
+function _majCompteurRelancer() {
+  const btn = document.querySelector('.meetings-tab-header .mt-relancer');
+  if (!btn) return;
+  const n = _nbEnEchec();
+  const nb = btn.querySelector('.mt-relancer-nb');
+  if (nb) { nb.textContent = String(n); nb.setAttribute('aria-label', `${n} en échec`); }
+  btn.classList.toggle('mt-relancer--zero', n === 0);
+  btn.title = n
+    ? `Relancer les ${n} réunion${n > 1 ? 's' : ''} en échec, et celles bloquées sans activité depuis 5 min`
+    : 'Relancer les réunions bloquées (sans activité depuis 5 min) ou en échec';
 }
 
 // ── Polling résumé enrichi (depuis /api/file/transcript-status) ───────
@@ -1137,7 +1317,21 @@ function _onClick(ev) {
   const fileId = el.getAttribute('data-file-id') || '';
   ev.preventDefault();
 
+  // Un choix dans un menu de l'en-tête referme ce menu avant d'agir.
+  if (verb !== 'toggle-menu' && el.closest('.mt-menu')) _setMenuOpen('');
+
   switch (verb) {
+    case 'toggle-menu': {
+      const id = el.getAttribute('data-menu') || '';
+      _setMenuOpen(_openMenu === id ? '' : id, _openMenu !== id && ev.detail === 0);
+      break;
+    }
+    case 'record-with-phone': {
+      // Le téléphone enregistre (dictaphone) ; l'association le relie au
+      // compte pour que ses fichiers arrivent ici.
+      if (typeof window.openEnrollModal === 'function') window.openEnrollModal();
+      break;
+    }
     case 'toggle-expand': {
       // Pt5 : dépliage LOCAL — on n'efface plus toute la liste, on insère/
       // retire juste le bloc déplié de la row ciblée (scroll préservé).
@@ -1687,6 +1881,7 @@ async function _confirmBulkDelete() {
   const ok = window.confirm(`Mettre ${ids.length} réunion(s) à la corbeille ?\n\n(Suppression définitive automatique sous 30 jours, restaurable d'ici là.)`);
   if (!ok) return;
   let okCount = 0, failed = 0;
+  const misALaCorbeille = [];
   for (const id of ids) {
     try {
       // Différencie la cible : YouTube ET MCR sont des Meetings internes →
@@ -1702,8 +1897,12 @@ async function _confirmBulkDelete() {
       else if (isMcr) url = `/api/youtube/meetings/${encodeURIComponent(file.meeting_id)}`;
       else url = `/api/file/${encodeURIComponent(id)}`;
       const resp = await fetch(url, { method: 'DELETE' });
-      if (resp.ok) okCount++;
-      else failed++;
+      if (resp.ok) {
+        okCount++;
+        if (yt) misALaCorbeille.push({ type: 'meeting', id: yt.meeting_id });
+        else if (isMcr) misALaCorbeille.push({ type: 'meeting', id: file.meeting_id });
+        else misALaCorbeille.push({ type: 'file', id });
+      } else failed++;
     } catch (e) {
       failed++;
     }
@@ -1711,6 +1910,9 @@ async function _confirmBulkDelete() {
   _selectedIds.clear();
   if (failed > 0) {
     window.alert(`${okCount} supprimé(s), ${failed} échec(s). Rechargez la page pour vérifier l'état.`);
+  }
+  if (misALaCorbeille.length && typeof window.annoncerCorbeille === 'function') {
+    window.annoncerCorbeille(misALaCorbeille);
   }
   const fn = _resolveLegacyFn('loadSessions');
   if (fn) fn({ force: true });
@@ -1751,6 +1953,11 @@ export function mount(container /*, ctx */) {
     panel.addEventListener('click', _onClick);
     document.addEventListener('keydown', _onKeyDown);
     document.addEventListener('keyup', _onKeyUp);
+    document.addEventListener('keydown', _onMenuKeyDown);
+    document.addEventListener('click', _onDocClickCloseMenus);
+    document.addEventListener('mesreunions:rag-status', _onRagStatus);
+    document.addEventListener('mesreunions:telephones', _onTelephones);
+    document.addEventListener('mesreunions:restauration', () => _refreshYoutubeImportsCache({ force: true }));
     window.addEventListener('resize', _onResize);
     _delegationBound = true;
   }
@@ -1798,7 +2005,6 @@ export const toggleSortDir = window.toggleSortDir;
 export const handleLocalUploadInput = window.handleLocalUploadInput;
 export const uploadLocalFiles = window.uploadLocalFiles;
 export const loadTrash = window.loadTrash;
-export const toggleAdvancedDl = window.toggleAdvancedDl;
 export const loadTranscriptStatus = window.loadTranscriptStatus;
 export const updateOtherDownload = window.updateOtherDownload;
 export const updateDownloadButtons = window.updateDownloadButtons;
@@ -2238,6 +2444,9 @@ async function _deleteYoutubeMeeting(meetingId, title) {
     }
     // Force refresh immédiat de la liste.
     _refreshMeetingsListIfPossible();
+    if (typeof window.annoncerCorbeille === 'function') {
+      window.annoncerCorbeille([{ type: 'meeting', id: meetingId }], `${label} mis à la corbeille.`);
+    }
   } catch (err) {
     alert(`Erreur réseau : ${err.message}`);
   }
@@ -2346,7 +2555,21 @@ function renderYoutubeRow(yt) {
     statusKind = 'queued';
     statusPct = 0;
     animated = false;
-    statusLabel = `Traitement non finalisé (${escapeHtml(yt.transcription_status || '?')}) — supprimable ou réimportable.`;
+    if (yt.job_error) {
+      // Verdict de la file video-ingest (vidéo privée, YouTube qui refuse
+      // le téléchargement…) : la cause, pas un code.
+      statusLabel = `Import impossible — ${escapeHtml(yt.job_error)} Supprimable ou réimportable.`;
+    } else {
+      statusLabel = `Traitement non finalisé (${escapeHtml(yt.transcription_status || '?')}) — supprimable ou réimportable.`;
+    }
+  } else if (ms === 'processing' && yt.transcription_status === 'video_ingest_retrying') {
+    // Backoff anti-robot côté video-ingest : « en cours » figé serait un
+    // mensonge, on dit qu'une nouvelle tentative est programmée.
+    statusKind = 'queued';
+    statusPct = 25;
+    animated = true;
+    const when = yt.job_next_attempt_at ? formatDate(yt.job_next_attempt_at, { withTime: true }) : '';
+    statusLabel = `YouTube a refusé une première fois — nouvelle tentative programmée${when ? ' le ' + escapeHtml(when) : ''}…`;
   } else if (ms === 'processing') {
     statusKind = 'processing';
     statusPct = 60;
