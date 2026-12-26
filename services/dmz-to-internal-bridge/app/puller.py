@@ -33,6 +33,7 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from typing import Optional
@@ -1242,9 +1243,9 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
                 operation=KEVENT_ASYNC_DIARIZATION_OPERATION,
                 poll_interval=KEVENT_ASYNC_POLL_INTERVAL_SECONDS,
                 timeout=async_timeout,
-                on_status=_on_kevent_status,
+                # Ni statut ni job_id : ceux de la transcription, qui tourne en
+                # même temps, font foi pour l'écran et la position en file.
                 on_poll=_on_kevent_poll,
-                on_submitted=_on_kevent_submitted,
             )
         return client.diarize(
             audio_bytes=d_bytes,
@@ -1275,6 +1276,14 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
             notify_external_status(str(external_file_id), status, message)
         except Exception:
             pass  # déjà loggé dans notify_external_status
+
+    # La diarisation n'a besoin que de l'audio : elle part en même temps que la
+    # transcription. Son résultat, ou son erreur, est relu à l'étape 2.
+    diarisation = None
+    if KEVENT_DIARIZATION_ENABLED:
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="diarisation")
+        diarisation = pool.submit(_kevent_diarize)
+        pool.shutdown(wait=False)
 
     try:
         transcription = _kevent_transcribe()
@@ -1372,9 +1381,9 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
 
     # ── Step 2 — diarisation (optional) + merge to markdown ────────────
     diarization: Optional[dict] = None
-    if KEVENT_DIARIZATION_ENABLED:
+    if diarisation is not None:
         try:
-            diarization = _kevent_diarize()
+            diarization = diarisation.result()
             logger.info(
                 "Kevent diarize: %d segments, num_speakers=%s",
                 len(diarization.get("segments") or []),
