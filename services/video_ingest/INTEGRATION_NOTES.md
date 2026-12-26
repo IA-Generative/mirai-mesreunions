@@ -276,7 +276,7 @@ faits mais pas dans le document — et dont une ligne était fausse.
 
 ```bash
 git push origin <branche>                                   # le build part de git
-export REGISTRY_NAMESPACE=funcscwnspricelessmontalcinhiacgnzi
+export REGISTRY_NAMESPACE=scw-registry-namespace   # marqueur : mettre le vrai nom, le script refuse celui-ci
 deploy/scripts/build-incluster.sh "$(date +%Y%m%d-%H%M%S)" --no-latest
 
 # poser le tag dans internal/kustomization.yaml (bloc images:), puis

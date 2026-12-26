@@ -26,6 +26,10 @@ patches:
 # `latest`, la prochaine construction re-pointait six déploiements vers une image neuve à
 # leur prochain redémarrage, sans rollout et sans trace. C'est exactement ce qui a produit
 # « deux versions en service en même temps, invisibles de tous » lors de la panne Drive.
+#
+# REGISTRE : `scw-registry-namespace` est un marqueur (dépôt PUBLIC). Le remplacer ici et dans
+# `video-ingest.yaml` avant tout `apply` à la main, sans le committer ; sinon l'image est
+# introuvable. La livraison courante passe par le chart `deploy/helm/mesreunions`.
 images:
-  - name: rg.fr-par.scw.cloud/funcscwnspricelessmontalcinhiacgnzi/secure-audio-upload
+  - name: rg.fr-par.scw.cloud/scw-registry-namespace/secure-audio-upload
     newTag: "20260830-142546"
