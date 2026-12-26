@@ -18,6 +18,7 @@ jobs:
       contents: read
     with:
       COMMITS_SOURCE: pr
+      CONFIG_FILE: commitlint.config.mjs
 
   tests:
     name: Tests (${{ matrix.groupe }})
