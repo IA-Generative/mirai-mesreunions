@@ -289,6 +289,8 @@ def create_app():
     _register_modular_blueprints(app)
     from libs.shared.app.web_hardening import apply_security_headers
     apply_security_headers(app)
+    from libs.shared.app.internal_url import reject_unsafe_route_ids
+    reject_unsafe_route_ids(app)
     return app
 
 

@@ -23,6 +23,7 @@ from flask import Blueprint, jsonify, request, session
 
 from app.shared import get_current_user, request_internal_device_api, require_auth
 from app.modules.auth import token_store
+from libs.shared.app.internal_url import internal_url, path_segment
 
 bp = Blueprint("youtube_import", __name__, url_prefix="/api/youtube")
 logger = logging.getLogger("mesreunions_web.youtube_import")
@@ -107,7 +108,7 @@ def _call_video_ingest(method: str, path: str, *, json_body=None, timeout: int =
         return None, ("session expirée, reconnexion requise", 401)
     try:
         resp = req.request(
-            method, f"{_video_ingest_base()}{path}",
+            method, internal_url(_video_ingest_base(), path),
             headers={"Authorization": f"Bearer {bearer}"},
             json=json_body, timeout=timeout,
         )
@@ -507,7 +508,7 @@ def _ensure_meeting_from_video(
     if existing_meeting_id:
         try:
             patch_resp = request_internal_device_api(
-                "PATCH", f"/api/v1/meetings/{existing_meeting_id}/link-video",
+                "PATCH", f"/api/v1/meetings/{path_segment(existing_meeting_id)}/link-video",
                 json_body={
                     "user_sub": user_sub,
                     "video_source_id": int(video_source_id),

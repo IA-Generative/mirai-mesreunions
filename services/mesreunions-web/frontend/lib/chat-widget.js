@@ -13,6 +13,7 @@
 // annoncé par l'événement `mesreunions:rag-status` sur document.
 
 import { aplatirSource } from './sources-openrag.js';
+import { markdownVersHtml } from './markdown.js';
 
 let _open = false;
 let _state = 'pending';     // 'pending' (statut en cours de lecture) | 'ready' | 'unavailable'
@@ -27,10 +28,7 @@ function esc(s) {
 }
 
 function renderMarkdown(text) {
-  // marked.js est déjà chargé par l'app (cf legacy CR). Fallback <pre>.
-  if (window.marked && typeof window.marked.parse === 'function') {
-    try { return window.marked.parse(String(text || '')); } catch (e) { /* fallthrough */ }
-  }
+  try { return markdownVersHtml(text); } catch (e) { /* repli en texte échappé */ }
   return `<p>${esc(text).replace(/\n/g, '<br>')}</p>`;
 }
 

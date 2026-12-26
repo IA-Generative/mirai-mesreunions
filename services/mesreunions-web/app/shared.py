@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 from libs.shared.app.config import INTERNAL_API_TOKEN  # noqa: E402
+from libs.shared.app.internal_url import internal_url, path_segment  # noqa: E402
 
 logger = logging.getLogger("mesreunions_web.shared")
 
@@ -70,7 +71,7 @@ def request_internal_device_api(
     ).rstrip("/")
     resp = req.request(
         method,
-        f"{base}{path}",
+        internal_url(base, path),
         json=json_body,
         params=params,
         headers={
@@ -123,7 +124,7 @@ def trigger_audio_reprocess(user_sub: str, file_id: str, preparation_id) -> None
     if not base:
         logger.info("reprocess: FILE_PULLER_INTERNAL_BASE_URL not configured, skipping")
         return
-    url = f"{base.rstrip('/')}/api/v1/audio/{file_id}/reprocess"
+    url = internal_url(base, f"/api/v1/audio/{path_segment(file_id)}/reprocess")
     try:
         req.post(
             url,

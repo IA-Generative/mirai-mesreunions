@@ -32,6 +32,7 @@ from ...shared import (
     trigger_audio_reprocess,
 )
 from libs.shared.app.config import INTERNAL_API_TOKEN  # noqa: E402
+from libs.shared.app.internal_url import internal_url, path_segment  # noqa: E402
 from libs.shared.app.security import verify_bearer_token  # noqa: E402
 from . import service as meeting_service
 
@@ -262,7 +263,7 @@ def reprocess_meeting(meeting_id: str):
         return _err({"error": "reprocess_not_configured"}, 503)
     try:
         resp = req.post(
-            f"{base.rstrip('/')}/api/v1/audio/{file_id}/reprocess",
+            internal_url(base, f"/api/v1/audio/{path_segment(file_id)}/reprocess"),
             json={
                 "user_sub": user_sub,
                 "glossary_from_preparation_id": prep_id,
