@@ -346,6 +346,27 @@ def regenerate_file(file_id: str):
     }), (200 if r.status_code < 400 else r.status_code)
 
 
+@bp.route("/api/file/<file_id>/complements/<travail>", methods=["POST"])
+@require_auth
+def relancer_complement(file_id: str, travail: str):
+    """Relance le récit complet ou le résumé pour les absents, seul."""
+    user_sub = (get_current_user() or {}).get("sub") or ""
+    if not user_sub:
+        return jsonify({"error": "unauthenticated"}), 401
+    if travail not in ("recit", "absents"):
+        return jsonify({"error": "complement_inconnu"}), 404
+    if not is_safe_segment(file_id):
+        return jsonify({"error": "invalid_file_id"}), 400
+    # Sources externes (YouTube, MCR) : l'identifiant est déjà celui de l'audio.
+    audio_id = _resolve_internal_audio_id(user_sub, file_id) or file_id
+    try:
+        r = _call_ingester("POST", f"/api/v1/audio/{audio_id}/complements/{travail}",
+                           json_body={"user_sub": user_sub})
+    except req.RequestException:
+        return jsonify({"error": "ingester_unavailable"}), 502
+    return jsonify(r.json() if r.content else {}), r.status_code
+
+
 # ─── Bulk régénération CR (LLM-only, provider-agnostic) ─────────────
 
 

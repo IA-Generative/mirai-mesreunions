@@ -109,6 +109,7 @@ def _run_llm_rewrite(
     *,
     step_name: str,
     extra_subs: Optional[Dict[str, str]] = None,
+    parallele: Optional[int] = None,
 ) -> Optional[str]:
     """Exécute un LLM-rewrite (glossary / oob_cleaning / reformulation)
     avec chunking automatique si le transcript dépasse le seuil.
@@ -152,7 +153,7 @@ def _run_llm_rewrite(
 
     # ``map`` rend les morceaux dans l'ordre du texte, quel que soit l'ordre
     # d'arrivée des réponses.
-    with ThreadPoolExecutor(max_workers=min(_PARALLEL, len(chunks))) as pool:
+    with ThreadPoolExecutor(max_workers=min(parallele or _PARALLEL, len(chunks))) as pool:
         resultats = list(pool.map(_reecrire, range(1, len(chunks) + 1), chunks))
     out_parts = [texte for texte, _ in resultats]
     any_success = any(ok for _, ok in resultats)
@@ -251,12 +252,13 @@ def clean_oob(transcript: str, llm: LLMClient, model: str) -> Optional[str]:
     )
 
 
-def reformulate(transcript: str, llm: LLMClient, model: str) -> Optional[str]:
+def reformulate(transcript: str, llm: LLMClient, model: str,
+                parallele: Optional[int] = None) -> Optional[str]:
     """Reformule en discours indirect. Chunké automatiquement sur les
     transcriptions longues (cf _run_llm_rewrite)."""
     return _run_llm_rewrite(
         transcript, llm, model, _load_prompt("reformulation"),
-        step_name="reformulation",
+        step_name="reformulation", parallele=parallele,
     )
 
 

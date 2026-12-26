@@ -157,3 +157,47 @@ def test_regenerer_est_refuse_pendant_le_traitement(_puller, monkeypatch, statut
     monkeypatch.setattr(_puller, "verify_token", lambda: True)
     r = _puller.app.test_client().post("/api/v1/audio/a1/reprocess", json={"user_sub": "u"})
     assert r.status_code == attendu
+
+
+# ── Le compte-rendu n'attend ni le récit, ni un résumé en retard ─────────
+
+@pytest.fixture
+def chaine(_puller, monkeypatch):
+    import types
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(_puller, "complements", types.SimpleNamespace(ABSENTS="absents", RECIT="recit"))
+    for nom in ("GLOSSARY_CORRECTION", "FILENAME_SUGGESTION", "OOB_CLEANING"):
+        monkeypatch.setattr(_puller, f"KEVENT_{nom}_ENABLED", False)
+    for nom in ("REFORMULATION", "MEETING_ANALYSIS", "ABSENTEE_SUMMARY"):
+        monkeypatch.setattr(_puller, f"KEVENT_{nom}_ENABLED", True)
+    monkeypatch.setattr(_puller, "_ABSENTS_GRACE_S", 0.05)
+    mi = MagicMock()
+    mi.analyse_meeting.return_value = {"themes": []}
+    mi.serialize_analysis.return_value = "{}"
+    mi.summarise_for_absentee.return_value = "résumé"
+    monkeypatch.setattr(_puller, "mi", mi)
+    return mi, lambda: _puller._run_llm_chain_for_audio("texte", None, llm=object(), glossary_terms=[])
+
+
+def test_le_recit_est_remis_apres_le_compte_rendu(chaine):
+    mi, lancer_chaine = chaine
+    updates, statut = lancer_chaine()
+    mi.reformulate.assert_not_called()
+    assert statut == "kevent_completed" and updates["meeting_analysis_json"] == "{}"
+    assert updates["absentee_summary"] == "résumé"
+    assert updates["complements"] == ["recit"] and updates["reformulated_text"] is None
+
+
+def test_un_resume_en_retard_ne_retient_pas_la_reunion(chaine):
+    import threading
+
+    mi, lancer_chaine = chaine
+    bloque = threading.Event()
+    mi.summarise_for_absentee.side_effect = lambda *a: bloque.wait(5)
+    try:
+        updates, statut = lancer_chaine()
+    finally:
+        bloque.set()
+    assert statut == "kevent_completed"
+    assert updates["complements"] == ["absents", "recit"]
