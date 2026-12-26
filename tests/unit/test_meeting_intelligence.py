@@ -238,3 +238,62 @@ def test_summarise_for_absentee_passes_transcript_into_prompt():
     MI.summarise_for_absentee("CONTENU UNIQUE 123", fake, "m")
     sent_messages = fake.chat.call_args.args[1] if fake.chat.call_args.args else fake.chat.call_args.kwargs["messages"]
     assert "CONTENU UNIQUE 123" in sent_messages[0]["content"]
+
+
+# ── Réécriture par morceaux, en parallèle ─────────────────────────────
+
+class _LLMEnMajuscules:
+    """Rend le morceau en majuscules ; les premiers morceaux répondent en dernier."""
+
+    def __init__(self, en_panne=()):
+        import threading
+        self.verrou = threading.Lock()
+        self.en_cours = self.maximum = self.appels = 0
+        self.en_panne = en_panne
+
+    def chat(self, model, messages, **kw):
+        import re
+        import time
+        texte = messages[0]["content"]
+        n = int(re.search(r"M(\d+)", texte).group(1))
+        with self.verrou:
+            self.appels += 1
+            self.en_cours += 1
+            self.maximum = max(self.maximum, self.en_cours)
+        try:
+            time.sleep(0.05 * (5 - n))
+            if n in self.en_panne:
+                raise LLM_MOD.LLMTransientError("délai dépassé")
+            return texte.replace("mot", "MOT")
+        finally:
+            with self.verrou:
+                self.en_cours -= 1
+
+
+def _reecrire(monkeypatch, llm, parallele=6):
+    monkeypatch.setattr(MI, "_CHUNK_THRESHOLD", 10)
+    monkeypatch.setattr(MI, "_PARALLEL", parallele)
+    monkeypatch.setattr(MI, "_chunk_text", lambda t: t.split("|"))
+    return MI._run_llm_rewrite("M1 mot|M2 mot|M3 mot|M4 mot", llm, "m",
+                               "{TRANSCRIPT}", step_name="essai")
+
+
+def test_reecriture_parallele_garde_l_ordre_du_texte(monkeypatch):
+    llm = _LLMEnMajuscules()
+    assert _reecrire(monkeypatch, llm) == "M1 MOT\n\nM2 MOT\n\nM3 MOT\n\nM4 MOT"
+    assert llm.maximum > 1
+
+
+def test_un_morceau_en_echec_garde_son_texte_d_origine(monkeypatch):
+    out = _reecrire(monkeypatch, _LLMEnMajuscules(en_panne=(3,)))
+    assert out == "M1 MOT\n\nM2 MOT\n\nM3 mot\n\nM4 MOT"
+
+
+def test_tous_les_morceaux_en_echec_rendent_none(monkeypatch):
+    assert _reecrire(monkeypatch, _LLMEnMajuscules(en_panne=(1, 2, 3, 4))) is None
+
+
+def test_le_nombre_de_demandes_simultanees_est_borne(monkeypatch):
+    llm = _LLMEnMajuscules()
+    _reecrire(monkeypatch, llm, parallele=2)
+    assert llm.appels == 4 and llm.maximum <= 2
