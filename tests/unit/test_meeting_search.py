@@ -197,7 +197,7 @@ def _load_puller_with_stubs(monkeypatch):
     app_pkg.__path__ = []
     monkeypatch.setitem(sys.modules, "app", app_pkg)
     for sub in ("mcr_client", "kevent_client", "llm_client", "diarization_merger",
-                "glossary_loader", "audio_format", "meeting_intelligence"):
+                "glossary_loader", "audio_format", "meeting_intelligence", "complements"):
         setattr(app_pkg, sub, _stub(f"app.{sub}"))
     monkeypatch.setitem(sys.modules, "app.meeting_search", ms)
     app_pkg.meeting_search = ms

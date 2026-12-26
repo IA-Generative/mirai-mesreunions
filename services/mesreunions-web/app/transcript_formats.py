@@ -317,7 +317,7 @@ def _fmt_date_fr(iso: str | None) -> str:
 # Convention 2026-05-17 — 3 macro-libellés exposés à l'utilisateur :
 #   • Transcription nettoyée  : texte lisible (cumul des fix Whisper +
 #                               sigles + hésitations)
-#   • Synthèse narrative      : reformulation au discours indirect
+#   • Récit complet           : reformulation au discours indirect
 #                               ("X explique que…") pour lecture rapide
 #   • Compte-rendu structuré  : analyse 5 sections (acteurs, thèmes,
 #                               décisions, gaps, recommandations)
@@ -329,7 +329,7 @@ DOCUMENT_KIND_LABELS = {
     "transcript-tagged":       "Transcription par interlocuteur (étape intermédiaire)",
     "transcript-corrected":    "Transcription avec sigles corrigés (étape intermédiaire)",
     "transcript-cleaned":      "Transcription nettoyée",
-    "transcript-reformulated": "Synthèse narrative",
+    "transcript-reformulated": "Récit complet de la réunion",
     "meeting-cr":              "Compte-rendu structuré",
     "absentee":                "Pour les absents",
 }

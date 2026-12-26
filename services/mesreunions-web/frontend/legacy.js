@@ -265,7 +265,7 @@ async function openFileInfoModal(fileId) {
         'transcript-tagged':       { label: 'Identification des interlocuteurs',               desc: 'Diarisation pyannote — sépare le texte par interlocuteur. Peut échouer sur monolocuteur/audio très court.' },
         'transcript-corrected':    { label: 'Correction des sigles',                            desc: 'LLM relit avec votre glossaire métier pour corriger les acronymes mal transcrits (ex: EHS → EFS).' },
         'transcript-cleaned':      { label: 'Suppression des hésitations et redites',          desc: 'LLM retire les passages parasites du discours oral (faux départs, "euh", redites, bruits verbalisés).' },
-        'transcript-reformulated': { label: 'Synthèse narrative',                               desc: 'LLM reformule au style indirect ("X explique que…") pour une lecture rapide.' },
+        'transcript-reformulated': { label: 'Récit complet de la réunion',                      desc: 'LLM reformule au style indirect ("X explique que…") pour une lecture rapide.' },
         'meeting-cr':              { label: 'Compte-rendu structuré',                          desc: 'LLM produit l\'analyse 5 sections : acteurs, thématiques, décisions, gaps, recommandations.' },
     };
     // État par étape :
@@ -4562,7 +4562,7 @@ async function loadSessions(opts) {
 
 // Libellés du dropdown "Autres téléchargements" (vue détail).
 // 3 macro-libellés exposés par défaut (cf SIMPLE_OTHER_KINDS) :
-// Transcription nettoyée + Synthèse narrative ; + le CR via son
+// Transcription nettoyée + Récit complet ; + le CR via son
 // propre dropdown. Les 3 intermédiaires (raw/tagged/corrected) sont
 // visibles UNIQUEMENT en mode avancé pour debug — d'où l'étiquette
 // "étape intermédiaire" qui dissipe la confusion utilisateur.
@@ -4571,7 +4571,7 @@ const TRANSCRIPT_KIND_LABELS = {
     'transcript-tagged':       'Transcription de la réunion (par interlocuteur — étape intermédiaire)',
     'transcript-corrected':    'Transcription avec sigles corrigés (étape intermédiaire)',
     'transcript-cleaned':      'Transcription nettoyée',
-    'transcript-reformulated': 'Synthèse narrative',
+    'transcript-reformulated': 'Récit complet de la réunion',
 };
 
 const TRANSCRIPT_KIND_FORMATS = {
@@ -4707,8 +4707,8 @@ const PIPELINE_STEPS = [
     { key: 'transcript-tagged',       label: 'Identification des interlocuteurs' },
     { key: 'transcript-corrected',    label: 'Correction des sigles' },
     { key: 'transcript-cleaned',      label: 'Suppression des hésitations et redites' },
-    { key: 'transcript-reformulated', label: 'Synthèse narrative' },
     { key: 'meeting-cr',              label: 'Compte-rendu structuré' },
+    { key: 'transcript-reformulated', label: 'Récit complet de la réunion' },
 ];
 
 const _FAILED_TRANSCRIPT_STATUSES = new Set([
@@ -4847,6 +4847,13 @@ function _ficheHtml(fileId, data, statusBadge, audioOptions) {
         const fmts = (TRANSCRIPT_KIND_FORMATS[kind] || ['txt']).slice().sort((a, b) => (a === 'docx' ? -1 : b === 'docx' ? 1 : 0));
         lignes.push(_ficheLigne(TRANSCRIPT_KIND_LABELS[kind], _fichePastilles((e) => `/api/file/transcript/${kind}/${e}/${id}`, fmts)));
     }
+    // Le récit complet est rédigé après le compte-rendu : dire où il en est.
+    const suite = data.complements || {};
+    if (!o['transcript-reformulated'] && suite.recit) {
+        lignes.push(_ficheLigne(TRANSCRIPT_KIND_LABELS['transcript-reformulated'], suite.recit === 'echec'
+            ? '<button type="button" class="fiche-fmt" role="menuitem" data-fiche-complement="recit">relancer</button>'
+            : '', suite.recit === 'echec' ? "n'a pas pu être rédigé" : 'en cours de rédaction'));
+    }
     for (const a of (audioOptions || [])) {
         const interne = (a.label || '').toLowerCase().includes('interne');
         const liens = [];
@@ -4889,8 +4896,14 @@ function _ficheHtml(fileId, data, statusBadge, audioOptions) {
     // était désactivée côté chaîne, l'onglet n'apparaissait jamais).
     const aAbsents = !!o['absentee'];
     const traite = !enCours && !!(o['meeting-cr'] || o['transcript']);
+    const absentsAttendus = suite.absents === 'attente' || suite.absents === 'en_cours';
     const panneauAbsents = aAbsents
         ? '<p class="fiche-vide">Chargement…</p>'
+        : absentsAttendus
+        ? '<p class="fiche-vide">Le résumé pour les absents est en cours de rédaction. Il apparaîtra ici tout seul.</p>'
+        : suite.absents === 'echec'
+        ? `<p class="fiche-vide">Le résumé pour les absents n'a pas pu être rédigé.</p>
+           <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-fiche-complement="absents">Relancer le résumé</button>`
         : (traite
             ? `<p class="fiche-vide">Le résumé pour les absents n'a pas encore été rédigé pour cette réunion.</p>
                <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-fiche-action="regen-llm">Rédiger le résumé pour les absents</button>
@@ -4971,6 +4984,14 @@ document.addEventListener('click', (ev) => {
         if (menu) { menu.hidden = !ouvrir; bouton.setAttribute('aria-expanded', ouvrir ? 'true' : 'false'); }
         return;
     }
+    const complement = t.closest('[data-fiche-complement]');
+    if (complement) {
+        ev.preventDefault();
+        const racine = complement.closest('.file-detail');
+        const fid = racine && racine.getAttribute('data-detail-file-id');
+        if (fid) _relancerComplement(fid, complement.getAttribute('data-fiche-complement'), complement);
+        return;
+    }
     const action = t.closest('[data-fiche-action]');
     if (action) {
         ev.preventDefault();
@@ -5012,6 +5033,44 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') _ficheFe
 // Après une correction dans la modale « Modifier le compte-rendu », la
 // fiche relit le compte-rendu (sinon l'écran montre l'ancien texte).
 document.addEventListener('mesreunions:cr-ferme', () => refreshDownloadsBlocks());
+
+// Relance un seul texte (récit complet ou résumé pour les absents), sans
+// toucher au compte-rendu.
+async function _relancerComplement(fileId, travail, bouton) {
+    bouton.disabled = true;
+    try {
+        const r = await fetch(`/api/file/${encodeURIComponent(fileId)}/complements/${encodeURIComponent(travail)}`, { method: 'POST' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        _ficheFermerMenus();
+        showToast('Rédaction relancée : le texte apparaîtra dès qu\'il sera prêt.', 'success');
+        const c = document.querySelector(`.file-detail[data-detail-file-id="${CSS.escape(fileId)}"] .file-detail-fullinfo`);
+        if (c) loadTranscriptStatus(fileId, c);
+    } catch (e) {
+        bouton.disabled = false;
+        showToast(`Relance impossible (${e.message}).`, 'error');
+    }
+}
+
+// Attend les textes rédigés après le compte-rendu. La fiche n'est redessinée
+// que si leur état a changé : elle peut être en cours de lecture.
+function _suivreComplements(fileId, container, data) {
+    clearTimeout(container._suiteTimer);
+    const etat = (d) => JSON.stringify([d.transcription_status, d.outputs, d.complements || {}]);
+    const attendus = Object.values(data.complements || {}).some((e) => e !== 'echec');
+    if (!attendus) return;
+    const avant = etat(data);
+    const verifier = async () => {
+        if (!container.isConnected) return;
+        let d = null;
+        try {
+            const r = await fetch(`/api/file/transcript-status/${fileId}?summary=1`);
+            if (r.ok) d = await r.json();
+        } catch (e) { /* on réessaie au tour suivant */ }
+        if (d && d.available && etat(d) !== avant) { loadTranscriptStatus(fileId, container); return; }
+        container._suiteTimer = setTimeout(verifier, 30000);
+    };
+    container._suiteTimer = setTimeout(verifier, 30000);
+}
 
 async function loadTranscriptStatus(fileId, container) {
     try {
@@ -5096,7 +5155,7 @@ async function loadTranscriptStatus(fileId, container) {
             'transcript-tagged':       { label: 'Identification des interlocuteurs',            desc: 'Diarisation pyannote — sépare le texte par interlocuteur. Peut échouer sur les enregistrements très courts ou monolocuteurs.' },
             'transcript-corrected':    { label: 'Correction des sigles',                         desc: 'LLM relit le texte avec votre glossaire pour corriger les acronymes mal entendus (ex: "EHS" repassé en "EFS").' },
             'transcript-cleaned':      { label: 'Suppression des hésitations et redites',       desc: 'LLM retire les passages parasites du discours oral (faux départs, "euh", redites, bruits ambiants verbalisés).' },
-            'transcript-reformulated': { label: 'Synthèse narrative',                            desc: 'LLM reformule au style indirect ("X explique que…") pour une lecture rapide.' },
+            'transcript-reformulated': { label: 'Récit complet de la réunion',                   desc: 'LLM reformule au style indirect ("X explique que…") pour une lecture rapide.' },
             'meeting-cr':              { label: 'Compte-rendu structuré',                       desc: 'LLM produit l\'analyse 5 sections : acteurs, thématiques, décisions, gaps, recommandations.' },
             'absentee':                { label: 'Résumé pour les absents',                      desc: 'LLM rédige 150 à 300 mots pour qui n\'était pas là : décisions, actions, points ouverts.' },
         };
@@ -5111,6 +5170,11 @@ async function loadTranscriptStatus(fileId, container) {
                           || status === 'kevent_reprocessing'
                           || status === 'completed' || status === 'failed');
         const isReprocessing = (status === 'kevent_reprocessing');
+        // Textes rédigés après le compte-rendu, par étape.
+        const suite = {
+            'transcript-reformulated': (data.complements || {}).recit,
+            'absentee': (data.complements || {}).absents,
+        };
         if (showSteps) {
             const rows = Object.keys(STEP_INFO).map(k => {
                 const info = STEP_INFO[k];
@@ -5124,6 +5188,10 @@ async function loadTranscriptStatus(fileId, container) {
                     icon = '⏳';
                     color = '#1d4ed8';
                     labelSuffix = ' <small style="color:#1d4ed8;font-weight:600;">— en cours de régénération</small>';
+                } else if (!ok && ['attente', 'en_cours'].includes(suite[k])) {
+                    icon = '⏳';
+                    color = '#1d4ed8';
+                    labelSuffix = ' <small style="color:#1d4ed8;font-weight:600;">— en cours de rédaction</small>';
                 } else {
                     icon = ok ? '✓' : '✗';
                     color = ok ? '#10b981' : '#b91c1c';
@@ -5222,7 +5290,7 @@ async function loadTranscriptStatus(fileId, container) {
                title="Écouter dans le navigateur" aria-label="Écouter">${ICONS.fmt_play}</a>`;
 
         // Direct (haut de section) = uniquement CR + audio (interne).
-        // « Autres : » = transcription nettoyée + synthèse narrative.
+        // « Autres : » = transcription nettoyée + récit complet.
         // Les étapes intermédiaires (brute, par interlocuteur, sigles) et les
         // audios d'origine/transcodé vont dans une ligne REPLIÉE « Fichiers
         // intermédiaires » — ex-mode avancé (retiré le 2026-09-22).
@@ -5331,6 +5399,7 @@ async function loadTranscriptStatus(fileId, container) {
             container.innerHTML = _ficheHtml(fileId, data, statusBadge, audioOptions);
             _ficheMonter(fileId, container, data);
             _rafraichirCorrecteurSiTexteNouveau(fileId, outputs);
+            if (!isInProgress) _suivreComplements(fileId, container, data);
         } else {
             container.innerHTML = `${statusBadge}${subtitle}${dropdownBlock}`;
         }

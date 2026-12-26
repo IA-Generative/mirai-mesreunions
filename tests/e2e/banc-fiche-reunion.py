@@ -11,7 +11,7 @@ vérifie :
   F2  deux boutons : « Télécharger le compte-rendu ▾ » et « Modifier le
       compte-rendu »
   F3  Télécharger : Compte-rendu, Pour les absents, Transcription nettoyée,
-      Synthèse narrative — chacun DOCX · ODT · MD ; « Pour les absents » vise
+      Récit complet — chacun DOCX · ODT · MD ; « Pour les absents » vise
       /api/file/transcript/absentee/… ; les fichiers intermédiaires repliés
   F4  le compte-rendu se LIT à l'écran (En bref + décisions), et une balise
       venue du texte du modèle n'est pas exécutée (échappée)
@@ -28,6 +28,9 @@ vérifie :
   F11 pendant le traitement, la transcription s'affiche dès qu'elle arrive
       (texte brut, puis par intervenant) sans recharger ni proposer de
       régénérer
+  F12 réunion prête, récit complet et résumé pour les absents encore en
+      rédaction : la fiche le dit, ne propose pas de tout régénérer, et un
+      échec se relance seul
   F9  aucune erreur JavaScript
 
     python3 tests/e2e/banc-fiche-reunion.py
@@ -82,8 +85,9 @@ def main():
                 return route.fulfill(body=json.dumps(STATUT_F4), content_type="application/json")
             if fid == "f1":
                 return route.fulfill(body=json.dumps(dict(
-                    STATUT_F4, transcription_status="kevent_processing", key_points_summary="",
-                    meeting_analysis_json=None, outputs=etape["outputs"])), content_type="application/json")
+                    STATUT_F4, **(etape.get("statut") or {"transcription_status": "kevent_processing",
+                                  "key_points_summary": "", "meeting_analysis_json": None}),
+                    )| {"outputs": etape["outputs"]}), content_type="application/json")
             if fid == "f2":
                 sans = dict(STATUT_F4, outputs={k: v for k, v in STATUT_F4["outputs"].items() if k != "absentee"})
                 return route.fulfill(body=json.dumps(sans), content_type="application/json")
@@ -133,7 +137,7 @@ def main():
         menu = fiche.locator(".fiche-dl-menu")
         verifie(menu.is_visible(), "F3 le menu s'ouvre")
         texte = menu.evaluate("m => m.textContent")
-        for lib in ("Compte-rendu", "Pour les absents", "Transcription nettoyée", "Synthèse narrative"):
+        for lib in ("Compte-rendu", "Pour les absents", "Transcription nettoyée", "Récit complet de la réunion"):
             verifie(lib in texte, f"F3 ligne « {lib} »")
         hrefs = menu.evaluate("m => Array.from(m.querySelectorAll('a')).map(a => a.getAttribute('href'))")
         verifie("/api/file/meeting-cr/odt/f4" in hrefs and "/api/file/meeting-cr/docx/f4" in hrefs, "F3 compte-rendu en DOCX et ODT")
@@ -252,6 +256,32 @@ def main():
         page.wait_for_timeout(400)
         verifie(f1.locator('.file-detail-corrector-block [data-temoin="1"]').count() == 1, "F11 sans texte nouveau, l'onglet n'est pas remonté")
         verifie(f1.locator('[data-fiche-panneau="absents"] [data-fiche-action="regen-llm"]').count() == 0, "F11 pas de régénération proposée pendant le traitement")
+
+        # F12 — les textes rédigés après le compte-rendu
+        relances = []
+        ctx.route("**/api/file/f1/complements/*", lambda r: (relances.append(r.request.url.rsplit("/", 1)[1]),
+                  r.fulfill(status=202, body="{}", content_type="application/json"))[1])
+
+        def prete(complements):
+            etape["outputs"] = {k: v for k, v in STATUT_F4["outputs"].items() if k not in ("absentee", "transcript-reformulated")}
+            etape["statut"] = {"complements": complements}
+            page.evaluate("""() => { const c = document.querySelector('.file-detail[data-detail-file-id="f1"] .file-detail-fullinfo');
+                                   return window.loadTranscriptStatus('f1', c); }""")
+            return (f1.locator(".fiche-dl-menu").evaluate("e => e.textContent"),
+                    f1.locator('[data-fiche-panneau="absents"]'))
+        menu1, abs1 = prete({"recit": "attente", "absents": "en_cours"})
+        verifie("Récit complet de la réunion en cours de rédaction" in menu1, "F12 le menu annonce le récit en cours de rédaction")
+        verifie("en cours de rédaction" in abs1.evaluate("e => e.textContent") and abs1.locator("button").count() == 0,
+                "F12 l'onglet annonce le résumé en cours, sans bouton")
+        menu1, abs1 = prete({"recit": "echec", "absents": "echec"})
+        verifie("n'a pas pu être rédigé" in menu1, "F12 l'échec du récit est dit")
+        f1.locator("[data-fiche-dl]").click()
+        f1.locator('[data-fiche-complement="recit"]').click()
+        page.wait_for_timeout(300)
+        f1.locator('[data-fiche-onglet="absents"]').click()
+        f1.locator('[data-fiche-complement="absents"]').click()
+        page.wait_for_timeout(300)
+        verifie(relances == ["recit", "absents"], f"F12 chaque texte se relance seul ({relances})")
 
         verifie(not erreurs, "F9 aucune erreur JavaScript" + (f" — {erreurs[:2]}" if erreurs else ""))
         page.screenshot(path=str(ICI / "fiche-epure.png"), full_page=False)

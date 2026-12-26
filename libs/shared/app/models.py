@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column, String, Integer, BigInteger, DateTime, Boolean, Text, Float,
-    Enum as SAEnum, ForeignKey, Index, JSON
+    Enum as SAEnum, ForeignKey, Index, JSON, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 
@@ -802,4 +802,27 @@ class TranscriptionForbiddenPhrase(InternalBase):
 
     __table_args__ = (
         Index("ix_forbidden_phrases_active_order", "is_active", "ordering"),
+    )
+
+
+class ComplementReunion(InternalBase):
+    """Texte à rédiger après le compte-rendu (cf app/complements.py du bridge).
+
+    Une ligne = un travail à faire ; elle disparaît une fois le texte écrit.
+    """
+    __tablename__ = "complements_reunion"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    audio_id = Column(_UUID_TYPE, ForeignKey("user_audio_files.id", ondelete="CASCADE"),
+                      nullable=False)
+    travail = Column(String(20), nullable=False, comment="absents | recit")
+    statut = Column(String(20), nullable=False, comment="attente | en_cours | echec")
+    essais = Column(Integer, nullable=False, default=0)
+    jeton = Column(String(32), nullable=True, comment="réservation de celui qui rédige")
+    demande_le = Column(DateTime(timezone=True), nullable=False)
+    pas_avant = Column(DateTime(timezone=True), nullable=False)
+    maj_le = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("audio_id", "travail", name="uq_complement_audio_travail"),
     )

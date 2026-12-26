@@ -1116,6 +1116,8 @@ def api_file_transcript_status(file_id):
             # l'utilisateur dans l'éditeur de transcription. Réversible
             # jusqu'au clic "Supprimer les blocs barrés".
             "hidden_block_indices": audio.get("hidden_block_indices") or [],
+            # Textes rédigés après le compte-rendu : attente | en_cours | echec.
+            "complements": audio.get("complements") or {},
         }
         if not summary_only:
             # Texte speaker-tagged (avec timecodes par bloc) exposé pour

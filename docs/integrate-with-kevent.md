@@ -136,7 +136,7 @@ Tous validés depuis la VM build-vm — cf
 | `KEVENT_DIARIZATION_ENABLED` | `false` | active l'appel diarization |
 | `KEVENT_SPEAKER_NAMING_ENABLED` | `false` | active la résolution des noms via LLM |
 | `KEVENT_OOB_CLEANING_ENABLED` | `false` | active le nettoyage OOB via LLM |
-| `KEVENT_REFORMULATION_ENABLED` | `false` | active la reformulation discours indirect |
+| `KEVENT_REFORMULATION_ENABLED` | `false` | active le « Récit complet de la réunion » (discours indirect). Rédigé en dernier, une fois la réunion « Prête » : cf `app/complements.py`, réglages `COMPLEMENTS_INTERVAL_S` (30), `COMPLEMENTS_MAX_ATTEMPTS` (3), `COMPLEMENTS_DISABLED` |
 | `KEVENT_MEETING_ANALYSIS_ENABLED` | `false` | active l'analyse 5 sections |
 | `KEVENT_ABSENTEE_SUMMARY_ENABLED` | `false` | active le résumé « Pour les absents » (150-300 mots). ⚠ Oublié en prod-bêta jusqu'au 2026-09-22 (aucun résumé produit, onglet invisible) : posé à `true` sur `internal-ingester` par `kubectl set env` |
 | `KEVENT_GLOSSARY_CORRECTION_ENABLED` | `false` | active la correction LLM des sigles via glossaire (cf section *Glossaire* ci-dessous) |

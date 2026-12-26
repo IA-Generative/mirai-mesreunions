@@ -33,6 +33,7 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from typing import Optional
@@ -95,6 +96,7 @@ from app.kevent_client import (
 )
 from app.llm_client import LLMClient
 from app.diarization_merger import merge_to_markdown
+from app import complements
 from app import meeting_intelligence as mi
 from app.glossary_loader import load_glossary_dir
 
@@ -458,7 +460,11 @@ def _set_user_audio_status(audio_file_id, status: str, **fields) -> None:
     ``speaker_tagged_text``, ``glossary_corrected_text``, ``cleaned_text``,
     ``reformulated_text``, ``meeting_analysis_json``,
     ``suggested_filename``, ``key_points_summary``.
+
+    ``complements`` n'est pas une colonne : liste des textes à rédiger
+    ensuite, inscrits dans la même transaction.
     """
+    a_rediger = fields.pop("complements", None)
     allowed = {
         "mcr_meeting_id",
         "transcription_engine",
@@ -531,6 +537,8 @@ def _set_user_audio_status(audio_file_id, status: str, **fields) -> None:
             rec.transcription_started_at = now_ts
         if status in _TERMINAL_STATES and rec.transcription_completed_at is None:
             rec.transcription_completed_at = now_ts
+        if a_rediger:
+            complements.programmer(db, rec.id, a_rediger)
         db.commit()
     finally:
         db.close()
@@ -721,6 +729,11 @@ _LLM_STEP_MAX_ATTEMPTS = int(os.environ.get("LLM_STEP_MAX_ATTEMPTS", "3"))
 _LLM_STEP_BUDGET_SECONDS = float(os.environ.get("LLM_STEP_BUDGET_SECONDS", "90"))
 
 
+# Le résumé pour les absents est plus court que le compte-rendu : s'il tarde
+# au-delà, la réunion passe à « Prête » sans lui.
+_ABSENTS_GRACE_S = float(os.environ.get("ABSENTEE_GRACE_SECONDS", "30"))
+
+
 def _llm_step_with_retry(step_name, callable_fn):
     """Retry budget-bound autour d'un call LLM. Retourne (result, status_str).
 
@@ -773,9 +786,7 @@ _LLM_STEP_LABELS = {
     "glossary_correction": "correction des sigles",
     "suggest_metadata": "titre et points clés",
     "cleaning": "nettoyage des hésitations",
-    "reformulation": "reformulation narrative",
     "meeting_analysis": "compte-rendu structuré",
-    "absentee_summary": "résumé pour les absents",
 }
 
 
@@ -895,23 +906,17 @@ def _run_llm_chain_for_audio(
         if st != "ok":
             status_delta = "kevent_partially_completed"
 
-    # 3d. Reformulation. Source = cleaned_text si dispo, sinon
-    # base_for_llm (fallback : même si cleaning a échoué on essaie).
-    if KEVENT_REFORMULATION_ENABLED:
-        source = updates.get("cleaned_text") or base_for_llm
-        reformulated, st = _llm_step_with_retry(
-            "reformulation",
-            lambda: mi.reformulate(source, llm, LLM_MODEL_MEDIUM),
-        )
-        step_results["reformulation"] = st
-        if reformulated:
-            updates["reformulated_text"] = reformulated
-        if st != "ok":
-            status_delta = "kevent_partially_completed"
+    source = updates.get("cleaned_text") or base_for_llm
 
-    # 3e. Meeting analysis. Fallback aussi sur base_for_llm.
+    # 3d. Résumé pour les absents, rédigé pendant que le compte-rendu l'est.
+    absents = None
+    if KEVENT_ABSENTEE_SUMMARY_ENABLED:
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="absents")
+        absents = pool.submit(mi.summarise_for_absentee, source, llm, LLM_MODEL_MEDIUM)
+        pool.shutdown(wait=False)
+
+    # 3e. Meeting analysis.
     if KEVENT_MEETING_ANALYSIS_ENABLED:
-        source = updates.get("cleaned_text") or base_for_llm
         analysis, st = _llm_step_with_retry(
             "meeting_analysis",
             lambda: mi.analyse_meeting(
@@ -927,18 +932,24 @@ def _run_llm_chain_for_audio(
         if st != "ok":
             status_delta = "kevent_partially_completed"
 
-    # 3f. Absentee summary.
-    if KEVENT_ABSENTEE_SUMMARY_ENABLED:
-        source = updates.get("cleaned_text") or base_for_llm
-        summary, st = _llm_step_with_retry(
-            "absentee_summary",
-            lambda: mi.summarise_for_absentee(source, llm, LLM_MODEL_MEDIUM),
-        )
-        step_results["absentee_summary"] = st
-        if summary:
-            updates["absentee_summary"] = summary
-        if st != "ok":
-            status_delta = "kevent_partially_completed"
+    # 3f. Le compte-rendu est là : la réunion n'attend plus rien. Ce qui
+    # manque est rédigé ensuite (cf app/complements.py). L'ancien texte d'une
+    # régénération est effacé, il ne correspond plus au compte-rendu.
+    restent = []
+    if absents is not None:
+        resume = None
+        try:
+            resume = absents.result(timeout=_ABSENTS_GRACE_S)
+        except Exception as exc:
+            logger.info("résumé pour les absents remis à plus tard (%s)", type(exc).__name__)
+        updates["absentee_summary"] = resume or None
+        if not resume:
+            restent.append(complements.ABSENTS)
+    if KEVENT_REFORMULATION_ENABLED:
+        updates["reformulated_text"] = None
+        restent.append(complements.RECIT)
+    if restent:
+        updates["complements"] = restent
 
     # Si au moins une étape a échoué, construire un message structuré
     # qui apparaîtra dans last_error_message côté UI (visible dans la
@@ -2426,6 +2437,7 @@ def audio_lookup():
             "last_error_kind": row.last_error_kind,
             "last_error_message": row.last_error_message,
             "hidden_block_indices": list(row.hidden_block_indices or []),
+            "complements": complements.etats(db, row.id),
         })
     except Exception:
         logger.exception("audio_lookup failed")
@@ -2626,6 +2638,47 @@ auto_link_audio_to_brief = auto_link_audio_to_preparation
 
 
 # ─── Re-traitement avec glossaire amendé (§5 du plan) ────────────
+
+
+def _rediger_complement(travail: str, texte: str) -> Optional[str]:
+    llm = _build_llm_client()
+    if llm is None:
+        return None
+    if travail == complements.ABSENTS:
+        return mi.summarise_for_absentee(texte, llm, LLM_MODEL_MEDIUM)
+    # Deux demandes à la fois : le récit ne doit pas occuper tout le modèle.
+    return mi.reformulate(texte, llm, LLM_MODEL_MEDIUM, parallele=2)
+
+
+@app.route("/api/v1/audio/<audio_id>/complements/<travail>", methods=["POST"])
+def relancer_complement(audio_id: str, travail: str):
+    """Relance un seul complément (récit complet, résumé pour les absents)."""
+    if not verify_token():
+        return jsonify({"error": "Unauthorized"}), 401
+    user_sub = ((request.get_json(silent=True) or {}).get("user_sub") or "").strip()
+    if not user_sub:
+        return jsonify({"error": "user_sub required"}), 400
+    if travail not in complements.COLONNES:
+        return jsonify({"error": "complement_inconnu"}), 404
+    if SessionLocal is None:
+        return jsonify({"error": "db_unavailable"}), 503
+    db = SessionLocal()
+    try:
+        uaf = db.query(UserAudioFile).filter(
+            UserAudioFile.id == audio_id, UserAudioFile.user_sub == user_sub).first()
+        if not uaf:
+            return jsonify({"error": "not_found"}), 404
+        if complements.etats(db, uaf.id).get(travail) in ("attente", "en_cours"):
+            return jsonify({"statut": "deja_programme"}), 200
+        complements.programmer(db, uaf.id, [travail])
+        db.commit()
+        return jsonify({"statut": "programme"}), 202
+    except Exception:
+        db.rollback()
+        logger.exception("relance du complément %s impossible pour %s", travail, audio_id)
+        return jsonify({"error": "db_write_failed"}), 500
+    finally:
+        db.close()
 
 
 _TRAITEMENT_EN_COURS = ("kevent_queued", "kevent_transcribing",
@@ -4693,6 +4746,7 @@ def create_app():
             start_watchdog(SessionLocal)
     except Exception:
         logger.exception("pipeline_watchdog launch failed (non-fatal)")
+    complements.demarrer(SessionLocal, _rediger_complement)
 
     # MCR import worker — consumes QUEUE_MCR_IMPORT and pulls audio/transcript
     # from compte-rendu.mirai. Idempotent start (no-op if already running).

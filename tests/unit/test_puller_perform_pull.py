@@ -121,7 +121,7 @@ def _install_stubs():
     sys.modules["app"] = app_pkg
     for sub in ("mcr_client", "kevent_client", "llm_client",
                 "diarization_merger", "glossary_loader", "audio_format",
-                "meeting_intelligence"):
+                "meeting_intelligence", "complements"):
         m = types.ModuleType(f"app.{sub}")
         m.__all__ = []
         m.__getattr__ = lambda name: MagicMock()
