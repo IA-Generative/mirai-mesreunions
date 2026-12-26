@@ -25,6 +25,9 @@ vérifie :
   F8  l'onglet choisi survit au rafraîchissement de la fiche
   F10 une réunion SANS résumé pour les absents garde l'onglet, qui le dit et
       propose « Rédiger le résumé pour les absents » (→ régénération)
+  F11 pendant le traitement, la transcription s'affiche dès qu'elle arrive
+      (texte brut, puis par intervenant) sans recharger ni proposer de
+      régénérer
   F9  aucune erreur JavaScript
 
     python3 tests/e2e/banc-fiche-reunion.py
@@ -71,10 +74,16 @@ def main():
         ctx = nav.new_context(locale="fr-FR", viewport={"width": 1280, "height": 900})
         B.monter(ctx, html, devices=[])
 
+        etape = {"outputs": {}}
+
         def statut(route):
             fid = route.request.url.split("?")[0].rsplit("/", 1)[1]
             if fid == "f4":
                 return route.fulfill(body=json.dumps(STATUT_F4), content_type="application/json")
+            if fid == "f1":
+                return route.fulfill(body=json.dumps(dict(
+                    STATUT_F4, transcription_status="kevent_processing", key_points_summary="",
+                    meeting_analysis_json=None, outputs=etape["outputs"])), content_type="application/json")
             if fid == "f2":
                 sans = dict(STATUT_F4, outputs={k: v for k, v in STATUT_F4["outputs"].items() if k != "absentee"})
                 return route.fulfill(body=json.dumps(sans), content_type="application/json")
@@ -87,6 +96,13 @@ def main():
         ctx.route("**/api/file/transcript-text/f4/absentee",
                   lambda r: r.fulfill(body=json.dumps({"available": True, "text": "## Pour ceux qui n'étaient pas là\n\n- La collection sera publique."}),
                                       content_type="application/json"))
+        ctx.route("**/api/file/transcript-text/f1/transcription",
+                  lambda r: r.fulfill(body=json.dumps({"available": True, "text": "Texte brut de la réunion."}),
+                                      content_type="application/json"))
+        ctx.route("**/api/file/transcript-text/f1/speaker_tagged",
+                  lambda r: r.fulfill(body=json.dumps({"available": True, "text":
+                      "**M. Delorme** _(0:00.0 → 0:12.0)_\n> Texte par intervenant." if etape["outputs"].get("transcript-tagged") else None}),
+                      content_type="application/json"))
         page = ctx.new_page()
         page.add_init_script("localStorage.setItem('mesreunions.visite.vue','1');")
         erreurs = []
@@ -207,6 +223,35 @@ def main():
                 and page.locator('#regen-reason-modal [data-regen-preset="Il manque le résumé pour les absents"]').count() == 1,
                 "F10 depuis « ⋯ » : raison proposée, pas imposée")
         page.click("#regen-reason-modal .regen-cancel")
+
+        # F11 — la transcription arrive avant le compte-rendu
+        page.evaluate("window.showFileDetail('f1')")
+        page.wait_for_selector('.file-detail[data-detail-file-id="f1"] .fiche-onglets', timeout=10_000)
+        f1 = page.locator('.file-detail[data-detail-file-id="f1"]')
+        f1.locator('[data-fiche-onglet="tr"]').click()
+        corr1 = f1.locator(".file-detail-corrector-block")
+
+        def avancer(outputs, attendu):
+            etape["outputs"] = outputs
+            page.evaluate("""() => { const c = document.querySelector('.file-detail[data-detail-file-id="f1"] .file-detail-fullinfo');
+                                   return window.loadTranscriptStatus('f1', c); }""")
+            try:
+                page.wait_for_function("t => document.querySelector('.file-detail[data-detail-file-id=\"f1\"] .file-detail-corrector-block').textContent.includes(t)",
+                                       arg=attendu, timeout=5_000)
+                return True
+            except Exception:
+                return False
+        verifie(avancer({}, "pas encore prête"), "F11 sans texte, l'onglet dit que la transcription arrive")
+        verifie(avancer({"transcript": True}, "Texte brut de la réunion."), "F11 le texte brut s'affiche sans recharger")
+        verifie("identification des intervenants est en cours" in corr1.inner_text(), "F11 il est annoncé comme brut")
+        verifie("Transcription prête" in f1.locator(".file-detail-fullinfo .transcript-status-label").first.evaluate("e => e.textContent"), "F11 l'état annonce la transcription prête")
+        verifie("Télécharger la transcription" in f1.locator("[data-fiche-dl]").inner_text(), "F11 on peut télécharger la transcription")
+        verifie(avancer({"transcript": True, "transcript-tagged": True}, "Texte par intervenant."), "F11 puis le texte par intervenant le remplace")
+        page.evaluate("document.querySelector('.file-detail[data-detail-file-id=\"f1\"] .file-detail-corrector-block').firstElementChild.dataset.temoin = '1'")
+        avancer({"transcript": True, "transcript-tagged": True}, "Texte par intervenant.")
+        page.wait_for_timeout(400)
+        verifie(f1.locator('.file-detail-corrector-block [data-temoin="1"]').count() == 1, "F11 sans texte nouveau, l'onglet n'est pas remonté")
+        verifie(f1.locator('[data-fiche-panneau="absents"] [data-fiche-action="regen-llm"]').count() == 0, "F11 pas de régénération proposée pendant le traitement")
 
         verifie(not erreurs, "F9 aucune erreur JavaScript" + (f" — {erreurs[:2]}" if erreurs else ""))
         page.screenshot(path=str(ICI / "fiche-epure.png"), full_page=False)

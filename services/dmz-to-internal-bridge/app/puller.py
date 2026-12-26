@@ -1348,6 +1348,28 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
     }
     final_status = "kevent_completed"
 
+    def _publier(*colonnes: str) -> None:
+        """Enregistre tout de suite ces colonnes : le texte se lit sans
+        attendre la chaîne LLM, qui prend souvent plus de temps que le reste.
+
+        Une colonne publiée sort de ``updates`` : l'écriture finale n'écrase
+        pas une correction faite entre-temps par l'utilisateur. Si l'écriture
+        échoue, elle y reste et part avec l'écriture finale.
+        """
+        lot = {c: updates[c] for c in colonnes if updates.get(c) is not None}
+        if not lot:
+            return
+        try:
+            _set_user_audio_status(audio_file_id, "kevent_processing",
+                                   transcription_engine="kevent", **lot)
+        except Exception:
+            logger.exception("publication anticipée impossible pour %s", audio_file_id)
+            return
+        for c in lot:
+            updates.pop(c)
+
+    _publier("transcription_text", "transcription_language", "transcription_words_json")
+
     # ── Step 2 — diarisation (optional) + merge to markdown ────────────
     diarization: Optional[dict] = None
     if KEVENT_DIARIZATION_ENABLED:
@@ -1391,6 +1413,8 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
 
         if speaker_tagged is not None:
             updates["speaker_tagged_text"] = speaker_tagged
+
+    _publier("diarization_json", "speaker_tagged_text")
 
     # The base text the LLM steps will operate on: the speaker-tagged text
     # if available (richer context for the model), else the raw transcript.
@@ -1440,7 +1464,7 @@ def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
     _set_user_audio_status(audio_file_id, final_status, **updates)
     logger.info(
         "Kevent pipeline finished for %s: status=%s, %d outputs",
-        audio_file_id, final_status, sum(1 for k in updates if k != "transcription_engine"),
+        audio_file_id, final_status, len(chain_updates),
     )
     # ─── Lot 8 — Hook envoi CR par email aux participants ───────────
     # Best-effort, totalement isolé du pipeline transcription (try/except
@@ -2604,6 +2628,10 @@ auto_link_audio_to_brief = auto_link_audio_to_preparation
 # ─── Re-traitement avec glossaire amendé (§5 du plan) ────────────
 
 
+_TRAITEMENT_EN_COURS = ("kevent_queued", "kevent_transcribing",
+                        "kevent_processing", "kevent_reprocessing")
+
+
 @app.route("/api/v1/audio/<audio_id>/reprocess", methods=["POST"])
 def reprocess_audio(audio_id: str):
     """Relance la chaîne LLM (glossary_correction → ... → meeting_analysis)
@@ -2650,6 +2678,16 @@ def reprocess_audio(audio_id: str):
             return jsonify({"error": "not_found"}), 404
         if not uaf.transcription_text and not uaf.speaker_tagged_text:
             return jsonify({"error": "no_transcription"}), 410
+
+        # Le texte est lisible avant la fin du traitement : une régénération
+        # demandée à ce moment-là ferait tourner deux chaînes en parallèle.
+        # Passé 5 min sans activité, le traitement est tenu pour mort.
+        if uaf.transcription_status in _TRAITEMENT_EN_COURS and uaf.last_activity_at:
+            derniere = uaf.last_activity_at
+            if derniere.tzinfo is None:
+                derniere = derniere.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - derniere < timedelta(minutes=5):
+                return jsonify({"error": "traitement_en_cours"}), 409
 
         # Idempotence (lit la colonne canonique migration 012).
         prev = str(uaf.reprocessed_with_meeting_id) if uaf.reprocessed_with_meeting_id else None
