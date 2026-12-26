@@ -130,3 +130,20 @@ def test_not_stale_when_recent_update():
     s = compute_queue_summary(payload, own_job_id=None, now=_NOW)
     # max(updated_at) = -5s → pas stale
     assert s.stale is False
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Rang incohérent : ni position ni délai (incident du 2026-12-26)
+# ─────────────────────────────────────────────────────────────────────────
+def test_position_superieure_au_nombre_en_attente_est_ignoree():
+    payload = {"jobs": [_job("my-job", "pending", position=11744)], "total": 1}
+    s = compute_queue_summary(payload, own_job_id="my-job", now=_NOW, avg_process_s=8.0)
+    assert s.your_position is None
+    assert s.eta_seconds is None
+    assert s.pending_total == 1
+
+
+def test_dernier_de_la_file_garde_sa_position():
+    payload = {"jobs": [_job("a", "pending", position=1), _job("my-job", "pending", position=2)], "total": 2}
+    s = compute_queue_summary(payload, own_job_id="my-job", now=_NOW, avg_process_s=8.0)
+    assert s.your_position == 2
