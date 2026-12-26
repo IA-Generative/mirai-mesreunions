@@ -1,0 +1,57 @@
+# Versions de main : release-please tient une PR de version ; la fusionner crée le tag, publie
+# l'image à ce numéro et l'atteste.
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: dnum-mi/fabnum-cicd/.github/workflows/release-app.yml@v0.25.7
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+  build:
+    needs: [release]
+    if: ${{ needs.release.outputs.release-created == 'true' }}
+    uses: dnum-mi/fabnum-cicd/.github/workflows/build-docker.yml@v0.25.7
+    permissions:
+      contents: read
+      packages: write
+    with:
+      IMAGE_NAME: ghcr.io/ia-generative/mirai-mesreunions
+      IMAGE_TAG: ${{ needs.release.outputs.version }}
+      IMAGE_DOCKERFILE: deploy/docker/Dockerfile
+      IMAGE_CONTEXT: .
+      PUSH: true
+      BUILD_ARM64: false
+      BUILD_ARGS: |
+        VERSION=${{ needs.release.outputs.version }}
+        COMMIT=${{ github.sha }}
+        BUILD=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        CODE_DATE=${{ github.event.head_commit.timestamp }}
+        SOURCE=${{ github.server_url }}/${{ github.repository }}
+
+  attest:
+    needs: [build]
+    uses: dnum-mi/fabnum-cicd/.github/workflows/attest-docker.yml@v0.25.7
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      IMAGE_NAME: ghcr.io/ia-generative/mirai-mesreunions
+      DIGEST: ${{ needs.build.outputs.digest }}
+      # Tous à false par défaut : sans eux, le job réussit sans rien attester.
+      PROVENANCE: true
+      SBOM: true
+      SIGN: true

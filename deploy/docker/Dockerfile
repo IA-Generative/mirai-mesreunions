@@ -56,5 +56,20 @@ COPY --from=node-builder /build/app/static/dist /app/services/mesreunions-web/ap
 # Servis par Flask via /static/dsfr/... — référencés par index.html.
 COPY --from=node-builder /build/app/static/dsfr /app/services/mesreunions-web/app/static/dsfr
 
+# L'image porte sa version en /app/version.json (servi sur /__version__ par
+# mesreunions-web). Valeurs passées par la CI ; un build de poste donne « dev ».
+# En dernier : ces arguments changent à chaque commit et casseraient le cache.
+ARG VERSION=dev
+ARG COMMIT=
+ARG BUILD=
+ARG CODE_DATE=
+ARG SOURCE=
+COPY scripts/version_json.py CHANGELOG.md* /tmp/version/
+RUN python /tmp/version/version_json.py --version "$VERSION" --commit "$COMMIT" --build "$BUILD" \
+      --code-date "$CODE_DATE" --source "$SOURCE" --changelog /tmp/version/CHANGELOG.md \
+      --out /app/version.json \
+ && chmod 0644 /app/version.json \
+ && rm -rf /tmp/version
+
 # Default: overridden per service
 CMD ["python", "-m", "app.main"]

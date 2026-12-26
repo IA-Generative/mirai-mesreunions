@@ -1,0 +1,64 @@
+# Branche beta : chaque push publie l'image `beta-<sha8>`, qu'Argo CD déploie seul. L'étiquette est
+# fixe : un pod lancé avant la fin de la construction attend son image, l'ancien continue de servir.
+# Une image ne porte pas les migrations SQL : les appliquer AVANT de fusionner (docs/CICD.md).
+name: Beta
+
+on:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: beta
+  cancel-in-progress: false
+
+jobs:
+  infos:
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        run: echo "tag=beta-${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [infos]
+    uses: dnum-mi/fabnum-cicd/.github/workflows/build-docker.yml@v0.25.7
+    permissions:
+      contents: read
+      packages: write
+    with:
+      IMAGE_NAME: ghcr.io/ia-generative/mirai-mesreunions
+      IMAGE_TAG: ${{ needs.infos.outputs.tag }}
+      IMAGE_DOCKERFILE: deploy/docker/Dockerfile
+      IMAGE_CONTEXT: .
+      PUSH: true
+      BUILD_ARM64: false
+      CACHE: true
+      BUILD_ARGS: |
+        VERSION=${{ needs.infos.outputs.tag }}
+        COMMIT=${{ github.sha }}
+        BUILD=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        CODE_DATE=${{ github.event.head_commit.timestamp }}
+        SOURCE=${{ github.server_url }}/${{ github.repository }}
+
+  verify:
+    name: L'image annonce le bon commit
+    needs: [infos, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: read
+    env:
+      IMAGE: ghcr.io/ia-generative/mirai-mesreunions:${{ needs.infos.outputs.tag }}
+      ACTOR: ${{ github.actor }}
+      TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null
+          commit=$(docker run --rm --entrypoint cat "$IMAGE" /app/version.json | jq -r .commit)
+          [ "$commit" = "$GITHUB_SHA" ] || { echo "::error::l'image annonce $commit"; exit 1; }
