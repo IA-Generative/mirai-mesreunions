@@ -57,7 +57,7 @@ def test_fetch_audio_full_pipeline_and_cleans_up():
 
     # Pipeline complet appelé
     assert submit.called
-    assert wait.called_with("job-42")
+    assert wait.call_args.args[0] == "job-42"
     # Transcript correctement mappé
     assert result.language == "fr"
     assert result.method == "asr_whisper_kevent"

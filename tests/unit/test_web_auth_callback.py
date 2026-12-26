@@ -287,3 +287,53 @@ def test_logout_uses_store_and_deletes_row(auth_mod):
     assert auth_mod.token_store.deleted  # la rangée serveur est purgée
     with client.session_transaction() as sess:
         assert "user" not in sess and "token_ref" not in sess
+
+
+def test_login_sends_pkce_and_callback_returns_the_verifier(auth_mod, monkeypatch):
+    """Le vérificateur renvoyé à l'échange correspond au défi envoyé au login."""
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlparse
+
+    sent = {}
+
+    class _Resp:
+        status_code = 400
+        text = "autre erreur"
+
+    def _req(method, url, **k):
+        sent.update(k["data"])
+        return _Resp()
+
+    monkeypatch.setattr(auth_mod, "_oidc_request_with_retry", _req)
+    client = _make_app(auth_mod).test_client()
+    params = parse_qs(urlparse(client.get("/login").headers["Location"]).query)
+    assert params["code_challenge_method"] == ["S256"]
+
+    client.get(f"/auth/callback?code=abc&state={params['state'][0]}")
+    digest = hashlib.sha256(sent["code_verifier"].encode()).digest()
+    assert base64.urlsafe_b64encode(digest).rstrip(b"=").decode() == params["code_challenge"][0]
+    assert sent["client_secret"] == "s" * 40
+
+
+def test_callback_omits_secret_for_a_public_client(auth_mod, monkeypatch):
+    sent = {}
+
+    class _Resp:
+        status_code = 400
+        text = "autre erreur"
+
+    def _req(method, url, **k):
+        sent.update(k["data"])
+        return _Resp()
+
+    cfg = auth_mod.get_oidc_cfg()
+    monkeypatch.setattr(type(cfg), "client_secret", "")
+    monkeypatch.setattr(auth_mod, "get_oidc_cfg", lambda: cfg)
+    monkeypatch.setattr(auth_mod, "_oidc_request_with_retry", _req)
+    client = _make_app(auth_mod).test_client()
+    with client.session_transaction() as sess:
+        sess["oidc_state"] = "st"
+    client.get("/auth/callback?code=abc&state=st")
+    assert sent["client_id"] == "mes-reunions"
+    assert "client_secret" not in sent

@@ -50,3 +50,6 @@ tests/fixtures/audio/
 # Fichiers et configuration locaux, non publiés (convention private/ et *.private/)
 private/
 *.private/
+tests/e2e/fiche-epure.png
+tests/e2e/preparer-epure.png
+tests/e2e/fiche-transcription.png

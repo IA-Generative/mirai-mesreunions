@@ -32,7 +32,9 @@
             background: #f6f6f6; color: #161616; min-height: 100vh;
         }
         .page-shell { padding: 1.5rem 0 2rem; }
-        .container { max-width: 760px; width: 100%; }
+        /* Pleine largeur depuis le 2026-09-22 (maquette validée) : la liste des réunions
+           et les fiches s'étirent avec la page, dans le fr-container du DSFR. */
+        .container { max-width: none; width: 100%; }
         .card {
             background: #fff; border-radius: 0.5rem; padding: 1.5rem;
             border: 1px solid #e5e5e5; margin-bottom: 1rem;
@@ -60,30 +62,6 @@
         .header-user .fr-link {
             font-size: 0.8rem;
             line-height: 1.2;
-        }
-        /* Toggle "Mode avancé" sous le bouton Déconnexion. Pill compacte
-           qui change d'état visuel quand actif. Astuce power-user :
-           maintenir Alt fait peek temporairement vers le mode avancé
-           sans changer le toggle (état restauré au relâchement). */
-        .header-user .advanced-toggle {
-            margin-top: 0.15rem;
-            font-size: 0.7rem; line-height: 1;
-            padding: 0.18rem 0.5rem;
-            background: transparent; color: #64748b;
-            border: 1px solid #cbd5e1; border-radius: 999px;
-            cursor: pointer; user-select: none;
-            transition: all 0.12s ease;
-        }
-        .header-user .advanced-toggle:hover {
-            background: #f1f5f9; color: #0f172a; border-color: #94a3b8;
-        }
-        .header-user .advanced-toggle.is-on {
-            background: #1e293b; color: #fff; border-color: #1e293b;
-        }
-        /* Pendant le peek Alt : on souligne le toggle pour indiquer que
-           c'est temporaire (n'a pas changé l'état persistant). */
-        .header-user .advanced-toggle.is-peek {
-            box-shadow: 0 0 0 2px #fde68a;
         }
         .form-group { margin-bottom: 1rem; }
         label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; color: #444; }
@@ -254,6 +232,22 @@
             display: block; color: #64748b; font-size: 0.78rem; font-style: italic; margin-top: 0.15rem;
         }
         .brief-rendered .brief-empty { color: #94a3b8; font-style: italic; font-size: 0.85rem; }
+        /* Zone « Recommandations » — suggestions IA humbles, visuellement
+           distinctes du contenu métier (vert discret, jamais alarmant). */
+        .brief-rendered .brief-reco-intro {
+            color: #64748b; font-size: 0.8rem; font-style: italic; margin: 0 0 0.5rem;
+        }
+        .brief-rendered .brief-list-recos li {
+            padding: 0.45rem 0.8rem; border-left: 3px solid #68a532; background: #f4f7ee;
+            margin-bottom: 0.35rem; border-radius: 0 0.35rem 0.35rem 0;
+        }
+        .brief-rendered .brief-reco-why {
+            display: block; color: #5f7350; font-size: 0.78rem; margin-top: 0.15rem;
+        }
+        .brief-rendered .brief-success-criteria {
+            margin-top: 0.5rem; font-size: 0.85rem; color: #3a5a40;
+            background: #f4f7ee; border-radius: 0.35rem; padding: 0.4rem 0.7rem;
+        }
         .sessions-list { margin-top: 1rem; }
         /* Onglet "Mes réunions" en mode liste : la carte occupe la hauteur
            restante du viewport, et la liste interne scrolle. min-height
@@ -465,6 +459,44 @@
             user-select: none;
         }
         .wizard-chip:hover { background: #e3e8f6; }
+        .wizard-chip.is-on {
+            background: #000091; border-color: #000091; color: #fff;
+        }
+        /* Étape 3 — les quatre portes d'entrée vers les sources du brief.
+           Des <button> et non des <div> : la sélection au clavier et le
+           rôle sont natifs, et un bouton hors formulaire de saisie ne
+           soumet rien (type="button" posé dans le markup). */
+        .wizard-source-cards {
+            display: grid; gap: 0.6rem; margin-top: 0.6rem;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        }
+        .wizard-source-card {
+            display: flex; flex-direction: column; gap: 0.2rem;
+            text-align: left; padding: 0.7rem 0.8rem; cursor: pointer;
+            background: #fff; border: 1px solid #d8def0; border-radius: 0.5rem;
+            font-family: inherit; color: inherit;
+            transition: border-color .15s, box-shadow .15s, background .15s;
+        }
+        .wizard-source-card:hover,
+        .wizard-source-card:focus-visible {
+            background: #f6f8fe; border-color: #000091;
+            box-shadow: 0 2px 10px rgba(0,0,145,0.10);
+        }
+        .wizard-source-card-icon { font-size: 1.25rem; line-height: 1; }
+        .wizard-source-card-title { font-weight: 600; font-size: 0.9rem; color: #0c4498; }
+        .wizard-source-card-desc { font-size: 0.78rem; color: #64748b; line-height: 1.25; }
+        .wizard-coach {
+            display: none; margin-top: 0.6rem; padding: 0.55rem 0.75rem;
+            background: #f4f7ee; border-left: 3px solid #68a532;
+            border-radius: 0 6px 6px 0; font-size: 0.82rem; color: #2e3b1f;
+        }
+        .wizard-coach.is-visible { display: flex; gap: 0.6rem; align-items: flex-start; }
+        .wizard-coach .coach-text { flex: 1; }
+        .wizard-coach .coach-source { display: block; margin-top: 0.2rem; font-size: 0.72rem; color: #5f7350; }
+        .wizard-coach .coach-dismiss {
+            background: none; border: none; cursor: pointer; color: #5f7350;
+            font-size: 0.75rem; padding: 0; text-decoration: underline; flex: none;
+        }
         .wizard-focus-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 1rem;
             margin-top: 0.2rem;
@@ -675,6 +707,14 @@
            lignes par défaut — fond légèrement plus foncé, label "Autres :"
            à gauche, select étroit, icônes à droite. Séparée du bloc
            principal par un trait fin. */
+        /* « Fichiers intermédiaires » : la ligne repliée qui remplace le mode
+           avancé (2026-09-22). Même fond que « Autres : », un chevron natif. */
+        .downloads-inter { margin: 0.4rem -0.5rem -0.35rem -0.5rem; border-top: 1px solid #e2e8f0;
+            background: #f1f5f9; border-radius: 0 0 8px 8px; padding: 0.2rem 0.5rem 0.3rem; }
+        .downloads-inter summary { cursor: pointer; font-size: 0.72rem; color: #475569; font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.04em; padding: 0.15rem 0; }
+        .downloads-inter-nb { font-weight: 400; text-transform: none; letter-spacing: 0; }
+        .downloads-row--inter { padding-left: 0.4rem; }
         .downloads-other-row {
             display: flex; align-items: center;
             gap: 0.45rem; padding: 0.35rem 0.5rem;
@@ -1667,9 +1707,6 @@
             opacity: 0.7;
         }
         .icon-btn-purge:hover .purge-workers { opacity: 1; }
-        /* Mode avancé : .advanced-only n'est visible que si body.adv-mode est posée. */
-        .advanced-only { display: none !important; }
-        body.adv-mode .advanced-only { display: inline-flex !important; }
         .file-row-expand {
             border: 1px solid transparent; background: transparent;
             cursor: pointer; color: #475569; font-size: 0.78rem;
@@ -1994,12 +2031,161 @@
            soit par la classe DSFR `.fr-tabs__panel--selected` (gérée par
            le JS DSFR sur les boutons fr-tabs). Les deux mécanismes
            cohabitent — voir frontend/lib/tab-manager.js pour la synchro. */
-        .tab-pane { display: none; }
-        .tab-pane.is-active,
-        .tab-pane.fr-tabs__panel--selected { display: block; }
-        /* Toasts feedback (bas-droite, disparaît après 4s) */
+        /* L'assistant « Associer en sécurité votre téléphone » (2026-09-22). */
+        .mr-etapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin: 0 0 1rem; }
+        .mr-etape { background: #f9f9fb; border: 1px solid #e5e5e5; border-radius: 6px; padding: 0.75rem; }
+        .mr-etape-n { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+            background: #000091; color: #fff; font-size: 0.75rem; font-weight: 700; margin-bottom: 0.4rem; }
+        .mr-etape b { display: block; font-size: 0.9rem; margin-bottom: 0.15rem; }
+        .mr-etape p { margin: 0; font-size: 0.8rem; color: #666; }
+        .mr-deja { display: flex; gap: 0.75rem; align-items: center; background: #b8fec9; border-left: 3px solid #18753c;
+            padding: 0.6rem 0.9rem; margin: 0 0 1rem; font-size: 0.88rem; color: #161616; }
+        .mr-deja-ok { color: #18753c; font-size: 1.1rem; }
+        .mr-deja b { display: block; }
+        .mr-deja small { display: block; color: #3a3a3a; }
+        .mr-deja .fr-btn { margin-left: auto; white-space: nowrap; }
+        .mr-voies { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+        .mr-voie { border: 1px solid #ddd; border-radius: 6px; padding: 0.9rem; display: flex; flex-direction: column; gap: 0.5rem; }
+        .mr-voie--reco { border-color: #000091; background: #eeeeff; }
+        .mr-voie > b { font-size: 0.95rem; }
+        .mr-voie > p { margin: 0; font-size: 0.85rem; color: #666; }
+        .mr-eyebrow { font-size: 0.68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #000091; }
+        .mr-stores { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .mr-store { display: inline-flex; align-items: center; gap: 0.5rem; background: #161616; color: #fff; border: 0;
+            border-radius: 6px; padding: 0.4rem 0.65rem; font-size: 0.7rem; line-height: 1.1; text-align: left; min-width: 128px;
+            opacity: .55; cursor: default; }
+        .mr-store b { display: block; font-size: 0.82rem; }
+        .mr-store-logo { font-size: 1.1rem; }
+        .mr-bientot-ligne { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+        .mr-bientot { font-size: 0.68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #b34000;
+            background: #fee7c9; padding: 0.1rem 0.4rem; border-radius: 3px; }
+        .mr-assistant-pied { margin-top: 1rem; font-size: 0.8rem; color: #666; }
+        .mr-carte-tel { border: 1px dashed #ddd; border-radius: 6px; padding: 1rem 1.2rem; display: flex; gap: 1rem;
+            align-items: center; margin: 0.9rem 0 0; background: #f9f9fb; }
+        .mr-carte-tel .mr-tel { font-size: 2rem; }
+        .mr-carte-tel b { display: block; margin-bottom: 0.1rem; }
+        .mr-carte-tel p { margin: 0 0 0.5rem; color: #666; font-size: 0.85rem; max-width: 58ch; }
+        @media (max-width: 760px) { .mr-etapes, .mr-voies { grid-template-columns: 1fr; } }
+        /* Sans le JS des onglets DSFR (parti le 2026-09-22), `.is-active` est le SEUL
+           interrupteur : un panneau qui n'est pas actif est caché quoi qu'en disent
+           ses règles propres (`.tab-pane[data-tab="transfers"] { display:flex }`). */
+        .tab-pane:not(.is-active) { display: none !important; }
+        .tab-pane.is-active { display: block; }
+        /* La barre de navigation à deux entrées (2026-09-22). Des <button> dans le
+           fr-nav du DSFR : même rendu que ses liens (soulignement bleu sur l'entrée
+           courante), sans rechargement de page. */
+        .mr-nav { margin-bottom: 1rem; }
+        .mr-nav .fr-nav__link { background: none; border: 0; cursor: pointer; font: inherit; }
+        .mr-nav .fr-nav__link[aria-current="page"] { color: var(--text-active-blue-france, #000091); }
+        /* Un écran sans onglet (téléphones, corbeille, données utiles…) porte son retour. */
+        .mr-retour { margin: 0 0 0.6rem; }
+        .wizard-facultatif { font-weight: 400; font-size: .8rem; color: #666; margin-left: .3rem; }
+        .wizard-question[hidden] { display: none !important; }
+        /* Fiche du brief (2026-09-22) */
+        /* ✓ ↺ de la date : visibles seulement quand il y a quelque chose à valider. */
+        #brief-detail-target-date-save-btn:disabled, #brief-detail-target-date-reset-btn:disabled { display: none; }
+        .brief-btn-glyphe { min-width: 2rem; justify-content: center; }
+        .brief-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0 1rem; }
+        .brief-menu { position: absolute; left: 0; top: 100%; z-index: 20; background: #fff; border: 1px solid #ddd;
+            border-radius: 6px; padding: .3rem 0; margin: .25rem 0 0; min-width: 240px; box-shadow: 0 10px 30px rgba(0,0,0,.15); list-style: none; }
+        .brief-menu--droite { left: auto; right: 0; min-width: 280px; }
+        .brief-menu li { padding: 0; margin: 0; }
+        .brief-menu button { display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left; background: none;
+            border: 0; padding: .45rem .9rem; font: inherit; font-size: .875rem; color: #161616; cursor: pointer; }
+        .brief-menu button:hover, .brief-menu button:focus { background: #eeeeff; }
+        .brief-menu-nb { margin-left: auto; font-size: .72rem; color: #666; }
+        /* ✎ par section du brief : discret, révélé au survol ou au clavier. */
+        .brief-crayon { margin-left: auto; background: none; border: 0; color: #000091; font: inherit; font-size: .78rem;
+            font-weight: 400; cursor: pointer; padding: .1rem .3rem; opacity: .15; transition: opacity .15s; }
+        .brief-section:hover .brief-crayon, .brief-crayon:focus { opacity: 1; }
+        .brief-section-title { display: flex; align-items: center; gap: .4rem; }
+        .brief-amend-sur-place { margin: -.4rem 0 1rem; padding: .8rem 1rem; border: 2px solid #000091; border-radius: 6px; background: #fff; }
+        /* « Préparer la suite » : qu'est-ce qu'on reprend ? */
+        .reprise-bandeau { border-left: 3px solid #000091; background: #eeeeff; padding: .5rem .8rem; margin: 0 0 .8rem; font-size: .9rem; }
+        .reprise-question { font-weight: 600; margin: 1rem 0 .4rem; }
+        .reprise-choix { display: flex; gap: .6rem; align-items: flex-start; border: 1px solid #e5e5e5; border-radius: 4px;
+            padding: .5rem .75rem; margin: 0 0 .4rem; background: #f9f9fb; cursor: pointer; font-size: .9rem; }
+        .reprise-choix small { display: block; color: #666; font-size: .78rem; }
+        .reprise-choix input:disabled + span { opacity: .6; }
+        .brief-reglages { margin: 1.2rem 0 .6rem; border-top: 1px solid #e5e5e5; padding-top: .6rem; }
+        .brief-reglages > summary { cursor: pointer; color: #000091; font-size: .9rem; font-weight: 500; }
+        /* ── La fiche d'une réunion (2026-09-22) ─────────────────────────────── */
+        .file-detail-header { margin-bottom: .2rem; }
+        .file-detail-back.fiche-retour { font-size: .875rem; color: #000091; padding: .25rem 0; }
+        .file-detail-title-row { display: flex; align-items: center; gap: .4rem; }
+        .file-detail-title-row .file-detail-title-input { font-size: 1.35rem; font-weight: 700; border: 1px solid transparent;
+            background: transparent; padding: .15rem .35rem; margin-left: -.35rem; flex: 1 1 auto; min-width: 0; }
+        .file-detail-title-row .file-detail-title-input:hover { border-color: #ddd; }
+        .file-detail-title-row .file-detail-title-input:focus { border-color: #000091; background: #fff; }
+        /* ✓ et ↺ n'apparaissent que lorsqu'il y a quelque chose à valider. */
+        .file-detail-action-btn:disabled { display: none; }
+        .fiche-pts-wrap, .fiche-dl-wrap { position: relative; display: inline-block; }
+        .fiche-pts { font-size: 1.2rem; line-height: 1; }
+        .fiche-pts-menu, .fiche-dl-menu { position: absolute; top: 100%; z-index: 60; margin-top: .25rem; background: #fff;
+            border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: .35rem 0; font-size: .875rem; }
+        .fiche-pts-menu { right: 0; min-width: 300px; }
+        .fiche-dl-menu { left: 0; min-width: 380px; }
+        .fiche-pts-menu[hidden], .fiche-dl-menu[hidden] { display: none; }
+        .fiche-pts-menu button { display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left; background: none;
+            border: 0; padding: .45rem .9rem; cursor: pointer; color: #161616; font: inherit; }
+        .fiche-pts-menu button:hover, .fiche-pts-menu button:focus { background: #eeeeff; }
+        .fiche-pts-menu small { margin-left: auto; color: #666; font-size: .75rem; }
+        .fiche-pts-menu .fiche-danger { color: #ce0500; }
+        .fiche-sep { border-top: 1px solid #e5e5e5; margin: .3rem 0; }
+        .fiche-meta { display: flex; flex-wrap: wrap; gap: .1rem .45rem; align-items: baseline; color: #666; font-size: .875rem; margin: .1rem 0 .8rem; }
+        /* Le DSFR et les règles historiques posent `display` sur ces blocs : `hidden`
+           seul ne les cache pas. */
+        [data-fiche-date-editeur][hidden] { display: none !important; }
+        .fiche-lien { background: none; border: 0; padding: 0; color: #666; font: inherit; font-size: .8rem; text-decoration: underline dotted; cursor: pointer; }
+        .fiche-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .8rem 0 1rem; }
+        .dl-ligne { display: flex; align-items: center; gap: .75rem; padding: .35rem .9rem; }
+        .dl-ligne > span:first-child { flex: 1; }
+        .dl-ligne small { color: #666; font-size: .72rem; margin-left: .25rem; }
+        .dl-ligne .fmts { display: inline-flex; gap: .25rem; }
+        .fiche-fmt { display: inline-block; padding: .05rem .45rem; font-size: .7rem; font-weight: 700; letter-spacing: .03em;
+            text-transform: uppercase; border: 1px solid #ddd; border-radius: 3px; color: #000091 !important; text-decoration: none !important;
+            background: #fff; background-image: none !important; }
+        .fiche-fmt:hover, .fiche-fmt:focus { background: #eeeeff; border-color: #000091; }
+        .dl-ligne .fmts .fiche-fmt:first-child { background: #eeeeff; }
+        .fiche-dl-menu .downloads-inter { margin: .35rem 0 0; border-radius: 0; background: #f6f6f6; padding: .15rem .9rem .3rem; }
+        .fiche-dl-menu .downloads-inter .dl-ligne { padding-left: 0; padding-right: 0; }
+        .fiche-onglets { display: flex; gap: 0; border-bottom: 1px solid #e5e5e5; margin: 0 0 1rem; overflow-x: auto; }
+        .fiche-onglets button { background: none; border: 0; padding: .6rem .9rem; font: inherit; color: #666; cursor: pointer;
+            position: relative; white-space: nowrap; }
+        .fiche-onglets button[aria-selected="true"] { color: #000091; font-weight: 600; }
+        .fiche-onglets button[aria-selected="true"]::after { content: ""; position: absolute; left: .9rem; right: .9rem; bottom: -1px;
+            height: 2px; background: #000091; }
+        .fiche-panneau { font-size: .95rem; line-height: 1.55; max-width: 80ch; }
+        .fiche-h { font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #666; margin: 0 0 .4rem; }
+        .fiche-enbref { margin-bottom: 1rem; }
+        .fiche-cr h1, .fiche-cr h2 { font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+            color: #666; margin: 1.1rem 0 .45rem; }
+        .fiche-cr h3 { font-size: .95rem; margin: .8rem 0 .3rem; }
+        .fiche-cr ul, .fiche-cr ol { padding-left: 1.3rem; margin: 0 0 .5rem; }
+        .fiche-cr li { margin-bottom: .3rem; }
+        .fiche-vide { color: #666; font-style: italic; }
+        .fiche-aide { color: #666; font-size: .8rem; margin-top: .4rem; }
+        /* La transcription (correcteur) est l'onglet « Transcription » ; hors de
+           cet onglet elle se cache. Les régénérations sont sous « ⋯ » : on garde
+           leurs boutons (la fiche les déclenche) mais on ne les montre plus. */
+        .file-detail:not([data-onglet="tr"]) .file-detail-corrector-block { display: none; }
+        .file-detail .feedback-section--regen { display: none; }
+        /* La transcription est un onglet de la fiche : toujours dépliée, sans le
+           chevron qui la repliait (demande PO du 22/09). Le <details> reste — le
+           code s'y accroche — mais son en-tête pliant disparaît. */
+        .file-detail .transcript-corrector > summary,
+        .file-detail .transcript-corrector-fallback > summary { display: none; }
+        /* « Retirer » : le geste de la perte ou du vol — trouvable vite, jamais tentant.
+           Rouge en texte, pas en aplat. */
+        .mr-retirer-discret { color: #ce0500 !important; box-shadow: inset 0 0 0 1px #ddd !important; background: transparent !important; }
+        .mr-retirer-discret:hover { background: #fee9e9 !important; }
+        /* Toasts feedback (bas-droite, disparaît après 4s).
+           z-index 10500 : au-dessus des modales empilables (10200+, cf.
+           lib/stacked-modal.js) et de la modale CR-editor (10000), qui
+           masquaient déjà les toasts émis depuis elles — un message d'erreur
+           invisible équivaut à une action qui échoue en silence. */
         .toast {
-            position: fixed; right: 1rem; bottom: 1rem; z-index: 9999;
+            position: fixed; right: 1rem; bottom: 1rem; z-index: 10500;
             max-width: 360px; padding: 0.6rem 0.8rem; border-radius: 8px;
             font-size: 0.85rem; line-height: 1.3; color: #fff;
             background: #1e293b; box-shadow: 0 4px 14px rgba(0,0,0,0.18);
@@ -2410,15 +2596,6 @@
         }
         .cr-drawer-foot .status { font-size: 0.72rem; color: #16a34a; }
     </style>
-    <!-- marked.js : markdown → HTML pour rendu inline des CR (modale
-         "Modifier le compte-rendu"). CDN cdnjs. Pas d'integrity hash
-         pour éviter le silencieux blocage si le hash ne matche pas la
-         version servie (cas vu : marked.js 12.0.2 hash invalide → CR
-         affichait du markdown brut). Le fallback côté JS rend en
-         <pre> si window.marked indisponible — l'app continue de
-         fonctionner, juste sans mise en forme markdown. -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"
-            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
 <header role="banner" class="fr-header">
@@ -2436,7 +2613,7 @@
           </div>
           <div class="fr-header__service">
             <a href="#" title="Accueil MIrAI">
-              <p class="fr-header__service-title">MIrAI <span id="header-tab-label" class="header-tab-label"></span><span class="beta-badge">Bêta</span></p>
+              <p class="fr-header__service-title">Mes réunions <span id="header-tab-label" class="header-tab-label" hidden></span><span class="beta-badge">Bêta</span></p>
             </a>
             <p class="fr-header__service-tagline">Concentrez-vous sur la réunion.</p>
           </div>
@@ -2444,13 +2621,11 @@
         {# Le nom de l'utilisateur et « Déconnexion » sont désormais portés par le menu
            commun de la bêta (bulle en haut à droite — /_beta/menu.js, table APPS du dépôt
            mirai-apps-menu : sortie « /logout »). Une seule commande de compte à l'écran. #}
-        <div class="header-user">
-          <div style="display:flex;gap:0.6rem;justify-content:flex-end;align-items:center;">
-            <button type="button" id="advanced-toggle" class="advanced-toggle"
-                    onclick="toggleAdvancedDl(this)"
-                    title="Mode avancé — affiche tous les téléchargements à plat (sans le menu Autres).&#10;Astuce power-user : maintiens Alt pour un peek temporaire."
-                    aria-pressed="false">Mode avancé</button>
-          </div>
+        {# Le « Mode avancé » (téléchargements à plat, bouton de purge, aperçu par Alt)
+           a été retiré le 2026-09-22 : trois effets pour un interrupteur que personne ne
+           se rappelait. Les fichiers intermédiaires sont une ligne repliée dans la fiche,
+           la sélection multiple remplace la purge. La bulle commune occupe ce coin. #}
+        <div class="header-user" aria-hidden="true"></div>
         </div>
       </div>
     </div>
@@ -2460,11 +2635,15 @@
 <main class="fr-container page-shell">
 <div class="container">
 
-    <!-- Navigation onglets — ordre : (1) Mes transferts (vue principale,
-         là où l'utilisateur passe le plus de temps), (2) Mes appareils,
-         (3) Enrôler un nouvel appareil. L'onglet par défaut est choisi
-         par loadDevices : si aucun device enrôlé → "Enrôler", sinon
-         "Mes transferts et analyses". -->
+    <!-- Navigation onglets — ordre : (1) Mes réunions (IA) (vue principale,
+         là où l'utilisateur passe le plus de temps), (2) Préparation de
+         réunion, (3) Associer mon téléphone (téléphones associés + ajout
+         d'un téléphone, formulaire #panel-generate ouvert en modale par
+         window.openEnrollModal), (4) Mes données utiles, (5) Corbeille,
+         (6) Admin (révélé selon la claim). L'onglet par défaut est choisi
+         par pickDefaultTab (legacy.js) au 1er loadDevices : ?tab=, sinon
+         l'onglet mémorisé, sinon « Mes réunions (IA) » si un téléphone est
+         associé et le formulaire d'association (#panel-generate) sinon. -->
     {# Navigation onglets : DSFR `fr-tabs` natif. Les boutons gardent l'attribut
        `data-tab` pour compat avec le code legacy.js (activateTab + sélecteurs
        CSS `.tab-pane[data-tab="..."]`). Les panneaux (plus bas) portent à la fois
@@ -2472,64 +2651,45 @@
        `panel-<tab>` référencé par `aria-controls`. L'orchestrateur
        frontend/lib/tab-manager.js écoute les changements DSFR pour appeler les
        hooks legacy (loadBriefs/loadTrash/showFilesList/mount-tab admin/useful-data). #}
-    <div class="fr-tabs">
-        <ul class="fr-tabs__list" role="tablist" aria-label="Sections principales">
-            <li role="presentation">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="transfers" id="tab-btn-transfers"
-                        aria-selected="true" tabindex="0"
-                        aria-controls="panel-transfers">Mes réunions (IA)</button>
+    {# Navigation principale — DEUX entrées, en `fr-nav` (le style de Mes collections),
+       depuis le 2026-09-22. Les autres écrans (téléphones, données utiles, corbeille,
+       administration, association) n'ont plus d'onglet : ils s'ouvrent depuis la section
+       « Mes réunions · avancé » du menu commun (frontend/lib/menu-hote.js →
+       window.ouvrirEcran) et portent un bouton « ← Mes réunions ». Les boutons gardent
+       `.tab-btn[data-tab]` : activateTab (legacy.js), tab-manager.js et shell.js s'y
+       accrochent. `aria-current` est posé par activateTab. #}
+    <nav class="fr-nav mr-nav" role="navigation" aria-label="Navigation principale" id="nav-principale">
+        <ul class="fr-nav__list">
+            <li class="fr-nav__item">
+                <button type="button" class="fr-nav__link tab-btn" data-tab="transfers"
+                        id="tab-btn-transfers" aria-current="page"
+                        aria-controls="panel-transfers">Mes réunions</button>
             </li>
-            <li role="presentation">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="brief" id="tab-btn-brief"
-                        aria-selected="false" tabindex="-1"
-                        aria-controls="panel-brief">Préparation de réunion</button>
-            </li>
-            <li role="presentation">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="devices" id="tab-btn-devices"
-                        aria-selected="false" tabindex="-1"
-                        aria-controls="panel-devices">Mes appareils</button>
-            </li>
-            <li role="presentation">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="useful-data" id="tab-btn-useful-data"
-                        aria-selected="false" tabindex="-1"
-                        aria-controls="panel-useful-data">Mes données utiles</button>
-            </li>
-            <li role="presentation">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="trash" id="tab-btn-trash"
-                        aria-selected="false" tabindex="-1"
-                        aria-controls="panel-trash">Corbeille</button>
-            </li>
-            <li role="presentation" id="tab-btn-admin-li" style="display:none;">
-                <button type="button" class="fr-tabs__tab tab-btn" role="tab"
-                        data-tab="admin" id="tab-btn-admin"
-                        aria-selected="false" tabindex="-1"
-                        aria-controls="panel-admin">Admin</button>
+            <li class="fr-nav__item">
+                <button type="button" class="fr-nav__link tab-btn" data-tab="brief"
+                        id="tab-btn-brief" aria-controls="panel-brief">Préparer une réunion</button>
             </li>
         </ul>
+    </nav>
+    <div class="mr-ecrans">
 
-    <div id="panel-brief" class="fr-tabs__panel card tab-pane" data-tab="brief" role="tabpanel" aria-labelledby="tab-btn-brief" tabindex="0">
+    <div id="panel-brief" class="card tab-pane" data-tab="brief" role="tabpanel" aria-labelledby="tab-btn-brief" tabindex="0">
         <!-- Sous-vue liste : titre + bouton « Nouveau » + liste briefs actifs -->
         <div id="brief-list-view">
-            <div class="dsfr-inline-actions">
-                <h1 style="font-size:1.1rem;">Préparation de réunion</h1>
+            {# Épure (2026-09-22) : pas de titre répété (la barre le dit), une phrase,
+               un bouton. #}
+            <p class="subtitle" style="margin:0 0 0.8rem;">
+                Avant une réunion, l'IA vous prépare un brief : ordre du jour, participants,
+                points en suspens, questions à poser. Il rejoint ensuite l'enregistrement de la réunion.
+            </p>
+            <div class="brief-actions" style="margin-top:0;">
                 <button type="button"
-                        class="fr-btn fr-btn--sm fr-icon-add-line fr-btn--icon-left"
+                        class="fr-btn fr-icon-add-line fr-btn--icon-left"
                         data-action="open-wizard"
                         onclick="window.openWizard && window.openWizard()">
-                    Nouvelle préparation
+                    Préparer une réunion
                 </button>
             </div>
-            <p class="subtitle" style="margin-top:0.4rem;margin-bottom:0.8rem;">
-                Préparez un brief avant chaque réunion : il sera automatiquement
-                rattaché à l'enregistrement audio correspondant pour enrichir la
-                transcription et le compte-rendu. Les briefs sont conservés et
-                restent éditables. La corbeille les retient 30 jours avant suppression définitive.
-            </p>
             <!-- Meeting-prep v2 §7 : banner purge invitée pour briefs > 90j
                  sans audio lié. Rendu conditionnel par loadBriefs() via la
                  réponse de /api/preparations?with_counts=true (older_than_90d_unlinked_count). -->
@@ -2552,8 +2712,8 @@
         <!-- Sous-vue détail : brief courant + Renommer + Amender (page-mode in-panel) -->
         <div id="brief-detail-view" style="display:none;">
             <div style="margin-bottom:0.6rem;">
-                <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline fr-icon-arrow-left-line fr-btn--icon-left"
-                        data-action="show-list">Retour à la liste</button>
+                <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                        data-action="show-list">← Préparer une réunion</button>
             </div>
             <!-- Lot 3a — Titre éditable inline + date cible à droite. -->
             <div id="brief-detail-title-wrap" style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
@@ -2566,125 +2726,93 @@
                 <!-- Date cible (target_meeting_date) éditable inline. PATCH /api/preparations/<id>. -->
                 <span id="brief-detail-target-date-wrap"
                       style="display:flex;align-items:center;gap:0.3rem;font-size:0.82rem;color:#475569;">
-                    <span style="font-weight:600;">Date cible&nbsp;:</span>
+                    <span style="font-weight:600;">Date de la réunion&nbsp;:</span>
                     <input type="datetime-local" id="brief-detail-target-date-input"
                            style="border:1px solid #cbd5e1;border-radius:0.3rem;
                                   padding:0.2rem 0.4rem;font-size:0.82rem;">
-                    <button type="button" class="fr-btn fr-btn--sm fr-icon-check-line"
+                    <button type="button" class="fr-btn fr-btn--sm brief-btn-glyphe"
                             id="brief-detail-target-date-save-btn"
                             data-action="commit-target-date"
-                            title="Enregistrer la date cible"
-                            aria-label="Enregistrer la date cible"
+                            title="Valider la date cible"
+                            aria-label="Valider la date cible"
                             disabled
-                            style="padding:0.2rem 0.4rem;"></button>
-                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-refresh-line"
+                            style="padding:0.2rem 0.4rem;"><span aria-hidden="true">✓</span></button>
+                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary brief-btn-glyphe"
                             id="brief-detail-target-date-reset-btn"
                             data-action="reset-target-date"
                             title="Annuler la modification (revenir à la valeur précédente)"
                             aria-label="Annuler la modification"
                             disabled
-                            style="padding:0.2rem 0.4rem;"></button>
+                            style="padding:0.2rem 0.4rem;"><span aria-hidden="true">↺</span></button>
                 </span>
                 <span id="brief-detail-title-edit-controls" style="display:none;gap:0.3rem;align-items:center;flex:1 1 100%;">
                     <input type="text" id="brief-detail-title-input" maxlength="120"
                            style="border:1px solid #cbd5e1;border-radius:0.3rem;padding:0.3rem 0.5rem;font-size:1rem;flex:1 1 auto;width:100%;">
-                    <button type="button" class="fr-btn fr-btn--sm fr-icon-check-line"
+                    <button type="button" class="fr-btn fr-btn--sm brief-btn-glyphe"
                             data-action="commit-rename-inline"
                             title="Valider le nouveau nom"
                             aria-label="Valider"
-                            style="padding:0.2rem 0.4rem;"></button>
-                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-close-line"
+                            style="padding:0.2rem 0.4rem;"><span aria-hidden="true">✓</span></button>
+                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary brief-btn-glyphe"
                             data-action="cancel-rename-inline"
                             title="Annuler la modification"
                             aria-label="Annuler"
-                            style="padding:0.2rem 0.4rem;"></button>
+                            style="padding:0.2rem 0.4rem;"><span aria-hidden="true">✕</span></button>
                 </span>
             </div>
             <p id="brief-detail-meta" class="subtitle" style="margin-top:0.2rem;"></p>
-            <!-- Lot 3 — 5 actions en barre d'icônes compacte. Icon-only + tooltip rollover
-                 (title=) pour éviter le wrap multi-lignes des labels longs.
-                 Note : on évite .fr-btns-group car DSFR force ses enfants <div>
-                 à width:100% → les wrappers de dropdown (download / more) sont
-                 poussés à la ligne et les menus s'ancrent au bord du conteneur
-                 (mal positionnés). On garde juste un flex simple. -->
-            <div style="margin:0.6rem 0;display:flex;flex-wrap:wrap;align-items:center;gap:0.3rem;overflow:visible;">
-                <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-book-2-line"
-                        id="brief-detail-glossary-btn"
-                        data-action="open-glossary-modal"
-                        aria-label="Glossaire"
-                        title="Glossaire (0 terme)"
-                        style="position:relative;">
-                    <span class="fr-sr-only">Glossaire (<span id="brief-detail-glossary-count">0</span> terme<span id="brief-detail-glossary-plural">s</span>)</span>
-                    <span id="brief-detail-glossary-count-badge"
-                          style="position:absolute;top:-4px;right:-4px;min-width:1.1rem;height:1.1rem;
-                                 line-height:1.1rem;padding:0 0.25rem;
-                                 background:#1d4ed8;color:#fff;border-radius:999px;
-                                 font-size:0.62rem;font-weight:700;text-align:center;display:none;">0</span>
-                </button>
-                <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-links-line"
-                        data-link-brief-btn id="brief-detail-link-audio-btn"
-                        data-action="open-link-audio-modal"
-                        aria-label="Lier un fichier audio"
-                        title="Lier un fichier audio"
-                        style="display:none;"></button>
-                <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-calendar-event-line"
-                        data-prepare-next-series-btn id="brief-detail-prepare-next"
-                        data-action="open-prepare-next-modal"
-                        aria-label="Préparer la prochaine réunion de cette série"
-                        title="Préparer la prochaine réunion de cette série"
-                        style="display:none;"></button>
-                <!-- Lot 4 — Menu "Télécharger" → TXT / MD / DOCX / ODT.
-                     TXT et MD générés côté front via lib/export-formatter.js,
-                     DOCX et ODT via GET /api/preparations/{id}/export?format=. -->
+            {# Fiche du brief épurée (2026-09-22) : deux boutons nommés — Télécharger ▾,
+               Modifier — et « ⋯ » pour le reste (glossaire, lier un enregistrement,
+               réunion suivante). Les identifiants et data-action historiques sont
+               conservés : tabs/preparations.js les pilote. #}
+            <div class="brief-actions">
                 <div style="position:relative;display:inline-block;" data-export-wrap>
-                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-download-line"
+                    <button type="button" class="fr-btn"
                             data-action="toggle-export-menu"
                             aria-haspopup="true" aria-expanded="false"
-                            aria-label="Télécharger le brief"
-                            title="Télécharger (TXT, MD, DOCX, ODT)"
-                            id="brief-detail-export-btn"></button>
-                    <ul id="brief-detail-export-menu"
-                        style="display:none;position:absolute;left:0;top:100%;z-index:10;
-                               background:#fff;border:1px solid #cbd5e1;border-radius:0.4rem;
-                               padding:0.3rem 0;margin:0.25rem 0 0;min-width:200px;
-                               box-shadow:0 4px 12px rgba(0,0,0,0.08);list-style:none;">
-                        <li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
-                                    data-action="export-brief" data-export-format="txt"
-                                    style="display:block;width:100%;text-align:left;border-radius:0;">Texte brut (.txt)</button></li>
-                        <li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
-                                    data-action="export-brief" data-export-format="md"
-                                    style="display:block;width:100%;text-align:left;border-radius:0;">Markdown (.md)</button></li>
-                        <li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
-                                    data-action="export-brief" data-export-format="docx"
-                                    style="display:block;width:100%;text-align:left;border-radius:0;">Word (.docx)</button></li>
-                        <li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
-                                    data-action="export-brief" data-export-format="odt"
-                                    style="display:block;width:100%;text-align:left;border-radius:0;">LibreOffice (.odt)</button></li>
+                            id="brief-detail-export-btn"><span aria-hidden="true">⬇&nbsp;</span>Télécharger le brief<span aria-hidden="true">&nbsp;▾</span></button>
+                    <ul id="brief-detail-export-menu" class="brief-menu" style="display:none;">
+                        <li><button type="button" data-action="export-brief" data-export-format="docx">Word (.docx)</button></li>
+                        <li><button type="button" data-action="export-brief" data-export-format="odt">LibreOffice (.odt)</button></li>
+                        <li><button type="button" data-action="export-brief" data-export-format="md">Markdown (.md)</button></li>
+                        <li><button type="button" data-action="export-brief" data-export-format="txt">Texte brut (.txt)</button></li>
                     </ul>
                 </div>
-                <!-- Menu "Plus d'actions" → conserve l'accès à l'édition avancée (amend). -->
-                <div style="position:relative;display:inline-block;" data-more-actions-wrap>
-                    <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-more-line"
+                <button type="button" class="fr-btn fr-btn--secondary" data-action="toggle-amend"
+                        title="Corriger le brief section par section, sans refaire appel à l'IA"><span aria-hidden="true">✎&nbsp;</span>Modifier le brief</button>
+                <div style="position:relative;display:inline-block;margin-left:auto;" data-more-actions-wrap>
+                    <button type="button" class="fr-btn fr-btn--tertiary"
                             data-action="toggle-more-actions"
                             aria-haspopup="true" aria-expanded="false"
-                            aria-label="Plus d'actions"
-                            title="Plus d'actions (amender, supprimer…)"
-                            id="brief-detail-more-btn"></button>
-                    <ul id="brief-detail-more-menu"
-                        style="display:none;position:absolute;left:0;top:100%;z-index:10;
-                               background:#fff;border:1px solid #cbd5e1;border-radius:0.4rem;
-                               padding:0.3rem 0;margin:0.25rem 0 0;min-width:240px;
-                               box-shadow:0 4px 12px rgba(0,0,0,0.08);list-style:none;">
-                        <li>
-                            <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
-                                    data-action="toggle-amend"
-                                    style="display:block;width:100%;text-align:left;border-radius:0;">
-                                Édition avancée (amend)
-                            </button>
-                        </li>
+                            title="Autres actions"
+                            id="brief-detail-more-btn">⋯<span class="fr-sr-only"> Autres actions</span></button>
+                    <ul id="brief-detail-more-menu" class="brief-menu brief-menu--droite" style="display:none;">
+                        <li><button type="button" data-prepare-next-series-btn id="brief-detail-prepare-next"
+                                    data-action="open-prepare-next-modal" style="display:none;">🔁 Préparer la réunion suivante</button></li>
+                        <li><button type="button" data-link-brief-btn id="brief-detail-link-audio-btn"
+                                    data-action="open-link-audio-modal" style="display:none;">🔗 Lier un enregistrement</button></li>
+                        <li><button type="button" id="brief-detail-glossary-btn" data-action="open-glossary-modal">📚 Glossaire
+                                <span class="brief-menu-nb"><span id="brief-detail-glossary-count">0</span> terme<span id="brief-detail-glossary-plural">s</span></span>
+                                <span id="brief-detail-glossary-count-badge" hidden>0</span></button></li>
                     </ul>
                 </div>
             </div>
+            <div id="brief-detail-drive-sources" style="margin:0.6rem 0;font-size:0.85rem;"></div>
+            <!-- Section "Fichier(s) audio lié(s)" : remplie par loadBriefAudioFiles() -->
+            <div id="brief-detail-linked-audios" style="margin:0.6rem 0;font-size:0.85rem;"></div>
+            <!-- Section "Cette série" : rendue si parent ou enfants. Présente en
+                 référence pour le test test_mesreunions_web_template (landmark
+                 « Suite de : » apparaîtra dans le wizard côté PREP_BRIEF_TEMPLATE). -->
+            <div id="brief-detail-series-chain" style="margin:0.6rem 0;font-size:0.85rem;display:none;"></div>
+            <!-- Lot 7 — Timeline horizontale de la série (Time machine).
+                 Remplace progressivement #brief-detail-series-chain ; rempli
+                 par loadBriefSeries() depuis preparations.js + lib/series-timeline.js. -->
+            <div id="brief-detail-series-timeline" style="margin:0.6rem 0;"></div>
+            <div id="brief-detail-body" class="brief-rendered"></div>
+            {# Participants, récurrence et envoi du compte-rendu : des réglages, pas le
+               contenu du brief — sous le brief, repliés (2026-09-22). #}
+            <details class="brief-reglages" id="brief-reglages">
+                <summary>Participants, récurrence et envoi du compte-rendu</summary>
             <!-- Lot 5 — Participants éditables inline depuis la fiche brief. -->
             <section id="brief-detail-participants" style="margin:0.6rem 0;
                      border:1px solid #e2e8f0;border-radius:0.4rem;padding:0.5rem 0.7rem;background:#fafbfc;">
@@ -2700,7 +2828,7 @@
                     <button type="button" class="fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left"
                             id="brief-detail-participants-save-btn"
                             data-action="save-detail-participants" style="display:none;">
-                        Enregistrer participants
+                        Sauvegarder les participants
                     </button>
                     <span id="brief-detail-participants-status"
                           style="font-size:0.78rem;color:#64748b;"></span>
@@ -2761,7 +2889,7 @@
                 <div style="margin-top:0.4rem;display:flex;gap:0.4rem;align-items:center;">
                     <button type="button" class="fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left"
                             id="brief-detail-recurrence-save-btn"
-                            data-action="save-detail-recurrence">Enregistrer</button>
+                            data-action="save-detail-recurrence">Sauvegarder</button>
                     <span id="brief-detail-recurrence-status"
                           style="font-size:0.78rem;color:#64748b;"></span>
                 </div>
@@ -2777,7 +2905,7 @@
                 <div style="margin-top:0.4rem;">
                     <button type="button" class="fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left"
                             id="brief-detail-themes-save-btn"
-                            data-action="save-detail-themes">Enregistrer thématiques</button>
+                            data-action="save-detail-themes">Sauvegarder les thématiques</button>
                 </div>
             </section>
             <!-- Lot 8 — Section "Emails" : invitation mailto + toggle CR auto -->
@@ -2799,24 +2927,12 @@
                     </label>
                 </div>
                 <div style="margin-top:0.3rem;font-size:0.78rem;color:#64748b;">
-                    Le bouton "Inviter par mail" ouvre votre client mail avec un brouillon pré-rempli
-                    (sujet, agenda, dossier Drive). Le toggle CR auto requiert qu'au moins un participant
-                    ait une adresse email valide et que le serveur SMTP soit configuré.
+                    « Inviter par mail » ouvre votre messagerie avec un brouillon prêt (sujet, ordre du jour).
+                    L'envoi du compte-rendu suppose qu'au moins un participant ait une adresse.
                 </div>
             </section>
             <!-- Section "Sources Drive" : rendue par _applyBriefPayload si drive_folder_id présent -->
-            <div id="brief-detail-drive-sources" style="margin:0.6rem 0;font-size:0.85rem;"></div>
-            <!-- Section "Fichier(s) audio lié(s)" : remplie par loadBriefAudioFiles() -->
-            <div id="brief-detail-linked-audios" style="margin:0.6rem 0;font-size:0.85rem;"></div>
-            <!-- Section "Cette série" : rendue si parent ou enfants. Présente en
-                 référence pour le test test_mesreunions_web_template (landmark
-                 « Suite de : » apparaîtra dans le wizard côté PREP_BRIEF_TEMPLATE). -->
-            <div id="brief-detail-series-chain" style="margin:0.6rem 0;font-size:0.85rem;display:none;"></div>
-            <!-- Lot 7 — Timeline horizontale de la série (Time machine).
-                 Remplace progressivement #brief-detail-series-chain ; rempli
-                 par loadBriefSeries() depuis preparations.js + lib/series-timeline.js. -->
-            <div id="brief-detail-series-timeline" style="margin:0.6rem 0;"></div>
-            <div id="brief-detail-body" class="brief-rendered"></div>
+            </details>
             <div id="brief-amend-pane" style="display:none;margin-top:0.6rem;">
                 <p style="font-size:0.8rem;color:#64748b;">
                     Édition manuelle. Pas de ré-appel LLM.
@@ -2961,14 +3077,14 @@
                         </div>
                     </fieldset>
 
-                    <div class="fr-btns-group fr-btns-group--sm fr-btns-group--inline fr-btns-group--inline-md"
+                    <div class="fr-btns-group fr-btns-group--sm fr-btns-group--inline fr-btns-group--inline-md fr-btns-group--icon-left"
                          style="margin-top:0.6rem;align-items:center;">
                         <button type="submit" id="amend-save-btn"
-                                class="fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left">Enregistrer</button>
+                                class="fr-btn fr-btn--sm fr-icon-save-line fr-btn--icon-left">Sauvegarder</button>
                         <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
                                 data-action="toggle-amend">Annuler</button>
                         <span id="amend-save-spinner" style="display:none;font-size:0.8rem;color:#64748b;">
-                            Enregistrement…
+                            Sauvegarde…
                         </span>
                     </div>
                 </form>
@@ -2999,7 +3115,10 @@
         </div>
     </div>
 
-    <div id="panel-trash" class="fr-tabs__panel card tab-pane" data-tab="trash" role="tabpanel" aria-labelledby="tab-btn-trash" tabindex="0">
+    <div id="panel-trash" class="card tab-pane" data-tab="trash" role="tabpanel" aria-label="Corbeille" tabindex="0">
+        <p class="mr-retour"><button type="button"
+                class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                data-action="mr:retour" onclick="window.ouvrirEcran && window.ouvrirEcran('transfers')">← Mes réunions</button></p>
         <div class="dsfr-inline-actions">
             <h1 style="font-size:1.1rem;">Corbeille</h1>
             <span style="color:#64748b;font-size:0.78rem;">
@@ -3011,36 +3130,65 @@
         </div>
     </div>
 
-    <div id="panel-generate" class="fr-tabs__panel card tab-pane" data-tab="generate" role="tabpanel" aria-labelledby="tab-btn-generate" tabindex="0">
+    <div id="panel-generate" class="card tab-pane" data-tab="generate" role="tabpanel" aria-labelledby="generate-title" tabindex="0">
         <p style="margin:0 0 0.6rem;">
             <button type="button"
                     class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline fr-btn--icon-left fr-icon-arrow-left-line"
                     data-action="back-to-devices"
-                    onclick="window.activateTab && window.activateTab('devices')">Retour à mes appareils</button>
+                    onclick="window.ouvrirEcran && window.ouvrirEcran('devices')">Mes téléphones</button>
         </p>
-        <h1>Téléverser facilement vos fichiers audio depuis votre téléphone</h1>
-        <p class="subtitle">Enrôler votre mobile pour permettre un upload facilité et sécurisé de votre enregistrement</p>
+        <h1 id="generate-title" style="font-size:1.2rem;">Associer en sécurité votre téléphone</h1>
+        <p class="subtitle mr-assistant-intro">Enregistrez simplement avec votre téléphone : transcriptions et comptes-rendus arrivent directement dans Mes réunions.</p>
 
-        <!-- Bloc replié si un device est déjà enrôlé. Conservé pour compat
-             mais non révélé actuellement (cf. tabs/devices.js
-             applyEnrollmentFormVisibility). -->
-        <div id="enrollment-collapsed" style="display:none;padding:0.45rem 0;">
-            <div class="fr-callout fr-callout--blue-ecume">
-                <p class="fr-callout__text">
-                    Vous avez déjà au moins un appareil enrôlé. Vous pouvez uploader directement depuis lui.
-                </p>
-                <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary"
-                        data-action="show-enrollment-form">Enrôler un nouvel appareil</button>
-            </div>
+        {# L'assistant (2026-09-22). Les trois étapes ne s'affichent qu'à la première
+           ouverture (localStorage `mesreunions.assistant-telephone.vu`, tabs/devices.js) ;
+           ensuite l'écran s'ouvre sur l'état : téléphone associé → bandeau, sinon → le
+           code. Pas de case « ne plus montrer » : elle cacherait aussi le seul chemin. #}
+        <div class="mr-etapes" id="assistant-etapes">
+            <div class="mr-etape"><span class="mr-etape-n">1</span><b>Associer le téléphone</b>
+                <p>Un QR code à scanner, ou un code court à saisir. Valable 5 minutes ; l'association tient {{ device_retention_days|default(15) }} jours.</p></div>
+            <div class="mr-etape"><span class="mr-etape-n">2</span><b>Enregistrer</b>
+                <p>Avec l'application Transcript, ou avec le dictaphone que vous avez déjà.</p></div>
+            <div class="mr-etape"><span class="mr-etape-n">3</span><b>Retrouver dans Mes réunions</b>
+                <p>L'enregistrement se retrouve directement dans la liste de Mes réunions, transcrit et résumé sans rien faire. Comptez 5 à 15 minutes par heure d'audio.</p></div>
         </div>
+
+        {# Téléphone déjà associé : on le dit, on ne refait pas faire une association. #}
+        <div id="enrollment-collapsed" class="mr-deja" style="display:none;">
+            <span class="mr-deja-ok" aria-hidden="true">✓</span>
+            <div><b id="enrollment-collapsed-titre">Un téléphone est déjà associé</b>
+                <small id="enrollment-collapsed-detail">Vous pouvez enregistrer dès maintenant.</small></div>
+            <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                    onclick="window.ouvrirEcran && window.ouvrirEcran('devices')">Gérer mes téléphones</button>
+        </div>
+
+        <div class="mr-voies">
+            <div class="mr-voie mr-voie--reco">
+                <span class="mr-eyebrow">Recommandé</span>
+                <b>Utiliser l'application Transcript</b>
+                <p>Enregistre et envoie dans Mes réunions en un geste, même hors ligne : l'envoi part quand le réseau revient.</p>
+                {# Les magasins : SIMULATION assumée — aucune application n'est publiée. Un
+                   vrai lien vers un magasin où elle n'existe pas produirait « le lien ne
+                   marche pas » dès la cohorte. « M'avertir » dépose une idée via Mon avis. #}
+                <div class="mr-stores">
+                    <button type="button" class="mr-store" data-action="store-bientot" data-store="App Store" aria-disabled="true"><span class="mr-store-logo" aria-hidden="true"></span><span>Bientôt sur<b>App Store</b></span></button>
+                    <button type="button" class="mr-store" data-action="store-bientot" data-store="Google Play" aria-disabled="true"><span class="mr-store-logo" aria-hidden="true">▶</span><span>Bientôt sur<b>Google Play</b></span></button>
+                </div>
+                <div class="mr-bientot-ligne"><span class="mr-bientot">Pas encore publiée</span>
+                    <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline" data-action="store-avertir">M'avertir à la sortie</button></div>
+            </div>
+            <div class="mr-voie">
+                <span class="mr-eyebrow" id="voie-code-eyebrow">Disponible aujourd'hui</span>
+                <b id="voie-code-titre">Utiliser le dictaphone du téléphone</b>
+                <p>Vous enregistrez comme d'habitude, puis vous envoyez le fichier depuis le téléphone associé.</p>
 
         <div id="generate-form">
             <div class="fr-select-group">
                 <label class="fr-label" for="ttl">
-                    Fenêtre d'enrôlement
+                    Durée de validité du code
                     <span class="fr-hint-text">
-                        Délai pendant lequel le QR peut être scanné par un mobile pour s'enrôler.
-                        Une fois enrôlé, l'appareil est valide 15 jours pour uploader.
+                        Délai pendant lequel le QR code (ou le code court) peut être utilisé sur le téléphone.
+                        Une fois associé, le téléphone peut envoyer ses enregistrements pendant 15 jours.
                     </span>
                 </label>
                 <select id="ttl" class="fr-select">
@@ -3068,13 +3216,13 @@
             <input type="checkbox" id="auto-transcribe" checked style="display:none;">
             <button type="button" class="fr-btn fr-btn--sm" id="btn-generate"
                     data-action="generate-code">
-                Générer un code
+                Associer ce téléphone
             </button>
         </div>
-
-        <div class="fr-alert fr-alert--warning fr-mt-2w">
-            <p>Pour limiter les risques en cas de perte ou vol de votre téléphone, supprimez régulièrement les fichiers du téléphone, par exemple après la retranscription.</p>
+            </div>
         </div>
+
+        <p class="mr-assistant-pied">Pour gérer vos téléphones (en ajouter un, retirer un téléphone perdu ou volé) : menu en haut à droite › Mes téléphones. Pour limiter les risques en cas de perte ou de vol, effacez les enregistrements du téléphone après leur transcription.</p>
 
         <div class="result" id="result">
             <p style="font-size:0.9rem; color:#666; margin-bottom:0.5rem;">
@@ -3091,36 +3239,46 @@
         </div>
     </div>
 
-    <div id="panel-devices" class="fr-tabs__panel card tab-pane" data-tab="devices" role="tabpanel" aria-labelledby="tab-btn-devices" tabindex="0">
+    <div id="panel-devices" class="card tab-pane" data-tab="devices" role="tabpanel" aria-label="Mes téléphones" tabindex="0">
+        <p class="mr-retour"><button type="button"
+                class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                data-action="mr:retour" onclick="window.ouvrirEcran && window.ouvrirEcran('transfers')">← Mes réunions</button></p>
         <div class="dsfr-inline-actions">
-            <h1 style="font-size:1.05rem;">Appareils enrôlés</h1>
-            <ul class="fr-btns-group fr-btns-group--sm fr-btns-group--inline" style="margin:0;gap:0.35rem;">
+            <h1 style="font-size:1.1rem;">Mes téléphones</h1>
+            <!-- R2 : `fr-btns-group--icon-left` est obligatoire — sans lui, le DSFR réduit à
+                 2rem tout bouton à icône d'un groupe --sm, et « Ajouter un téléphone » ne
+                 montrait qu'un « + » muet, alors que le texte d'aide y renvoie par son nom. -->
+            <ul class="fr-btns-group fr-btns-group--sm fr-btns-group--inline fr-btns-group--icon-left" style="margin:0;gap:0.35rem;">
                 <li>
                     <button type="button" id="enroll-new-device-btn"
                             class="fr-btn fr-btn--sm fr-btn--icon-left fr-icon-add-line"
                             data-action="open-enroll"
-                            title="Générer un code/QR pour ajouter un nouveau téléphone"
-                            onclick="window.openEnrollModal && window.openEnrollModal()">Ajouter un téléphone</button>
+                            title="Associer un téléphone : QR code ou code court"
+                            onclick="window.openEnrollModal && window.openEnrollModal()">Associer un téléphone</button>
                 </li>
                 <li>
                     <button type="button" id="device-filter-btn"
                             class="fr-btn fr-btn--sm fr-btn--secondary device-filter-btn"
-                            data-action="toggle-device-scope">Voir révoqués</button>
+                            data-action="toggle-device-scope">Afficher les téléphones retirés</button>
                 </li>
                 <li>
                     <button type="button" id="revoke-all-devices-btn"
-                            class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline btn-danger-mini"
-                            data-action="revoke-all-devices">Révoquer tous</button>
+                            class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline mr-retirer-discret"
+                            data-action="revoke-all-devices"
+                            title="Téléphone perdu ou volé ? Tout retirer refuse leurs envois immédiatement">Tout retirer</button>
                 </li>
             </ul>
         </div>
+        <p id="devices-association-state" class="fr-text--sm" style="margin:0.4rem 0 0;font-weight:600;"
+           aria-live="polite"></p>
         <p class="subtitle" style="margin-top:0.4rem;margin-bottom:0.8rem;">
-            Ces appareils peuvent uploader sans rescanner tant que leur enrôlement est valide.
+            Les téléphones autorisés à envoyer leurs enregistrements dans Mes réunions. Un téléphone
+            associé le reste {{ device_retention_days|default(15) }} jours, puis se prolonge d'un clic.
         </p>
         <div id="devices-list" style="font-size:0.84rem;color:#64748b;">Chargement appareils…</div>
     </div>
 
-    <div id="panel-transfers" class="fr-tabs__panel fr-tabs__panel--selected card tab-pane" data-tab="transfers" role="tabpanel" aria-labelledby="tab-btn-transfers" tabindex="0">
+    <div id="panel-transfers" class="card tab-pane is-active" data-tab="transfers" role="tabpanel" aria-labelledby="tab-btn-transfers" tabindex="0">
         <div id="recent-activities-panel" class="recent-activities-panel open">
             <div class="dsfr-inline-actions">
                 <h1 style="font-size:1.1rem;">Mes réunions (IA)</h1>
@@ -3152,7 +3310,7 @@
                             onclick="document.getElementById('local-upload-files-input').click()"
                             title="Sélectionner un ou plusieurs fichiers audio">
                         <span class="local-upload-btn-icon" aria-hidden="true">📁</span>
-                        <span>Fichiers</span>
+                        <span>Importer un fichier audio</span>
                     </button>
                     <button type="button" class="local-upload-btn"
                             id="local-upload-folder-btn"
@@ -3160,7 +3318,7 @@
                             onclick="document.getElementById('local-upload-folder-input').click()"
                             title="Sélectionner un dossier — tous les fichiers audio à l'intérieur seront uploadés">
                         <span class="local-upload-btn-icon" aria-hidden="true">📂</span>
-                        <span>Dossier</span>
+                        <span>Importer un dossier audio</span>
                     </button>
                     <input type="file" id="local-upload-files-input"
                            accept="audio/*" multiple
@@ -3171,49 +3329,9 @@
                            style="display:none;"
                            onchange="handleLocalUploadInput(this)" />
                 </div>
-                <!-- Action lourde « tout mettre à la corbeille ». Cachée par
-                     défaut, visible uniquement en mode avancé (toggle ON ou
-                     Alt enfoncé) via .advanced-only + body.adv-mode. Icône
-                     composée : benne à ordures + 2 silhouettes d'éboueurs +
-                     mini-poubelle qui bascule au hover (animation CSS). -->
-                <button type="button" id="purge-btn" class="icon-btn icon-btn-purge advanced-only" disabled
-                        data-action="meetings:purge-all"
-                        onclick="purgeSessions()"
-                        title="Mettre toute la liste à la corbeille (supprimée automatiquement après 30 jours)"
-                        aria-label="Tout mettre à la corbeille">
-                    <svg viewBox="0 0 32 24" fill="none" stroke="currentColor"
-                         stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-                         aria-hidden="true" class="purge-icon-svg">
-                        <!-- mini-poubelle prête à être chargée (anime translateY au hover) -->
-                        <g class="purge-bin">
-                          <rect x="2" y="14" width="4" height="6" rx="0.4"/>
-                          <line x1="1.5" y1="14" x2="6.5" y2="14"/>
-                          <line x1="3" y1="13" x2="5" y2="13"/>
-                        </g>
-                        <!-- benne du camion + cabine -->
-                        <path d="M8 8h13v12H8z" fill="currentColor" fill-opacity="0.08"/>
-                        <path d="M8 8h13v12H8z"/>
-                        <path d="M21 12h4l3 3v5h-7z" fill="currentColor" fill-opacity="0.05"/>
-                        <path d="M21 12h4l3 3v5h-7z"/>
-                        <path d="M22 14h3" />
-                        <!-- 4 stries verticales sur la benne -->
-                        <path d="M11 9v10M14 9v10M17 9v10"/>
-                        <!-- roues -->
-                        <circle cx="12" cy="21" r="1.6" fill="currentColor" fill-opacity="0.15"/>
-                        <circle cx="12" cy="21" r="1.6"/>
-                        <circle cx="24" cy="21" r="1.6" fill="currentColor" fill-opacity="0.15"/>
-                        <circle cx="24" cy="21" r="1.6"/>
-                        <!-- 2 silhouettes d'éboueurs (têtes + corps simplifiés) à l'arrière du camion -->
-                        <g class="purge-workers">
-                          <!-- éboueur 1 -->
-                          <circle cx="29" cy="10" r="1.1" fill="currentColor" fill-opacity="0.2"/>
-                          <path d="M28.3 11.2v3.2M29.6 11.2v3.2"/>
-                          <!-- éboueur 2 -->
-                          <circle cx="30.5" cy="11.5" r="1" fill="currentColor" fill-opacity="0.2"/>
-                          <path d="M29.9 12.5v2.8M31.1 12.5v2.8"/>
-                        </g>
-                    </svg>
-                </button>
+                {# Le bouton « tout mettre à la corbeille » (mode avancé) est parti le
+                   2026-09-22 : la sélection multiple (Alt) + « Corbeille » fait la même
+                   chose, en voyant ce que l'on supprime. #}
             </div>
             <!-- Progression batch upload local. Affichée seulement quand
                  un upload est en cours. Tient sur 1 ligne + une barre. -->
@@ -3271,9 +3389,12 @@
 
     {# Onglet « Mes données utiles » — créé par PR-UX-Onglets. Contenu monté
        dynamiquement par frontend/tabs/useful-data.js au premier affichage. #}
-    <div id="panel-useful-data" class="fr-tabs__panel card tab-pane"
+    <div id="panel-useful-data" class="card tab-pane"
          data-tab="useful-data" role="tabpanel"
-         aria-labelledby="tab-btn-useful-data" tabindex="0">
+         aria-label="Mes données utiles" tabindex="0">
+        <p class="mr-retour"><button type="button"
+                class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                data-action="mr:retour" onclick="window.ouvrirEcran && window.ouvrirEcran('transfers')">← Mes réunions</button></p>
         <div data-useful-data-root>
             <p style="color:#999;font-size:0.85rem;">Chargement…</p>
         </div>
@@ -3282,14 +3403,17 @@
     {# Onglet « Admin » — visible uniquement si l'utilisateur a la claim
        « admin » (cf. lib/auth.js isAdmin()). Le `<li>` parent du bouton est
        masqué côté template par défaut puis révélé par tabs/admin.js. #}
-    <div id="panel-admin" class="fr-tabs__panel card tab-pane"
+    <div id="panel-admin" class="card tab-pane"
          data-tab="admin" role="tabpanel"
-         aria-labelledby="tab-btn-admin" tabindex="0">
+         aria-label="Administration" tabindex="0">
+        <p class="mr-retour"><button type="button"
+                class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline"
+                data-action="mr:retour" onclick="window.ouvrirEcran && window.ouvrirEcran('transfers')">← Mes réunions</button></p>
         <div data-admin-root>
             <p style="color:#999;font-size:0.85rem;">Chargement…</p>
         </div>
     </div>
-    </div> {# /fr-tabs #}
+    </div> {# /mr-ecrans #}
 </div>
 
 {# ── Wizard "Nouvelle préparation" — modale fullscreen (UX-Refonte-3 #3).
@@ -3302,12 +3426,10 @@
         <button type="button" class="wizard-modal-close" id="wizard-close-btn"
                 aria-label="Fermer le wizard">×</button>
         <h1 id="wizard-modal-title" style="font-size:1.2rem;margin:0 0 0.4rem;">
-            Préparer un brief de réunion
+            Préparer une réunion
         </h1>
         <p class="subtitle" style="margin:0 0 0.8rem;">
-            L'IA lit vos documents de prép (Drive si renseigné) et produit un
-            brief personnalisé + un glossaire qui enrichira la transcription
-            de l'audio de la réunion.
+            Trois questions, deux minutes. L'IA rédige ensuite le brief ; vous pourrez tout modifier.
         </p>
         <div id="wizard-stepper" class="wizard-stepper" aria-label="Étapes"></div>
 
@@ -3325,26 +3447,15 @@
 
             {# ── Step 1 : Identité ── #}
             <div id="wizard-step-identite" class="wizard-step is-active">
-                <h2>1. Identité de la réunion</h2>
+                <h2>La réunion</h2>
                 <div class="wizard-question">
-                    <label for="wizard-meeting-type">Type de réunion *</label>
-                    <div class="hint">Le brief sera structuré selon ce type.</div>
-                    <select id="wizard-meeting-type" required>
-                        <option value="general">Général</option>
-                        <option value="one_on_one">Entretien 1:1</option>
-                        <option value="project_update">Point projet / équipe</option>
-                        <option value="steering_committee">Comité de pilotage (COPIL)</option>
-                        <option value="brainstorm">Atelier / brainstorm</option>
-                    </select>
-                </div>
-                <div class="wizard-question">
-                    <label for="wizard-subject">Sujet de la réunion *</label>
+                    <label for="wizard-subject">De quoi s'agit-il ?</label>
                     <div class="hint">En une phrase, le thème ou la décision principale.</div>
                     <input type="text" id="wizard-subject" required maxlength="500"
                            placeholder="Ex : Arbitrer la trajectoire budgétaire 2027 du programme X">
                 </div>
                 <div class="wizard-question">
-                    <label for="wizard-duration">Durée prévue *</label>
+                    <label for="wizard-duration">Durée</label>
                     <input type="text" id="wizard-duration" required
                            placeholder="Ex : 1 heure">
                     <div class="wizard-chips" data-target="wizard-duration">
@@ -3360,11 +3471,10 @@
                 <div class="wizard-question">
                     <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
                         <input type="checkbox" id="wizard-recurring-toggle">
-                        <span>Cette réunion est récurrente</span>
+                        <span>Cette réunion se répète</span>
                     </label>
                     <div class="hint">
-                        Active la définition d'une règle de récurrence (RRULE) qui
-                        servira à pré-renseigner la prochaine occurrence.
+                        La réunion suivante pourra reprendre ce brief, ses points en suspens et son compte-rendu.
                     </div>
                     <div id="wizard-recurrence-form"
                          style="display:none;margin-top:0.5rem;border:1px solid #e2e8f0;
@@ -3417,13 +3527,23 @@
                         </div>
                     </div>
                 </div>
+                <div class="wizard-question">
+                    <label for="wizard-meeting-type">Type de réunion <span class="wizard-facultatif">facultatif — oriente la structure du brief</span></label>
+                    <select id="wizard-meeting-type" required>
+                        <option value="general">Général</option>
+                        <option value="one_on_one">Entretien 1:1</option>
+                        <option value="project_update">Point projet / équipe</option>
+                        <option value="steering_committee">Comité de pilotage (COPIL)</option>
+                        <option value="brainstorm">Atelier / brainstorm</option>
+                    </select>
+                </div>
             </div>
 
             {# ── Step 2 : Contexte ── #}
             <div id="wizard-step-contexte" class="wizard-step">
-                <h2>2. Votre rôle &amp; vos attentes</h2>
+                <h2>Vous et les autres</h2>
                 <div class="wizard-question">
-                    <label for="wizard-role">Quel est votre rôle dans cette réunion ? *</label>
+                    <label for="wizard-role">Votre rôle</label>
                     <input type="text" id="wizard-role" maxlength="300"
                            placeholder="J'anime la réunion, je participe, je dois décider…">
                     <div class="wizard-chips" data-target="wizard-role">
@@ -3434,8 +3554,11 @@
                         <span class="wizard-chip">J'observe</span>
                     </div>
                 </div>
-                <div class="wizard-question">
-                    <label for="wizard-expectation">Qu'attendez-vous principalement de ce brief ? *</label>
+                {# « Qu'attendez-vous du brief ? » et « qu'est-ce qui aura changé ? » posaient la
+                   même question à une personne pressée : la seconde reste, la première est
+                   déduite (tabs/wizard.js, _collectValues) — le champ vit pour les brouillons. #}
+                <div class="wizard-question" hidden>
+                    <label for="wizard-expectation">Qu'attendez-vous principalement de ce brief ?</label>
                     <input type="text" id="wizard-expectation" maxlength="300"
                            placeholder="Comprendre le contexte, anticiper les objections…">
                     <div class="wizard-chips" data-target="wizard-expectation">
@@ -3446,12 +3569,29 @@
                         <span class="wizard-chip">Apprendre le vocabulaire</span>
                     </div>
                 </div>
+                {# Coaching — intention de fin de réunion (résultat vérifiable) #}
+                <div class="wizard-question">
+                    <label for="wizard-success-criteria">À la fin de la réunion, qu'est-ce qui doit être acquis ?</label>
+                    <div class="hint">
+                        Une phrase suffit. C'est ce que le brief cherchera à rendre possible.
+                    </div>
+                    <div class="wizard-chips" id="wizard-outcome-chips">
+                        <span class="wizard-chip" data-outcome="decision">Une décision sera prise</span>
+                        <span class="wizard-chip" data-outcome="actions">Un plan d'action daté</span>
+                        <span class="wizard-chip" data-outcome="alignement">Un alignement partagé</span>
+                        <span class="wizard-chip" data-outcome="idees">Des idées nouvelles</span>
+                        <span class="wizard-chip" data-outcome="information">Une information transmise</span>
+                    </div>
+                    <input type="text" id="wizard-success-criteria" maxlength="500"
+                           style="margin-top:0.4rem;"
+                           placeholder="Ex : le budget T4 est arbitré et chacun connaît sa prochaine action">
+                    <div id="wizard-coach-tip" class="wizard-coach" aria-live="polite"></div>
+                </div>
                 {# Lot 5 — Participants (optionnels) #}
                 <div class="wizard-question">
-                    <label>Participants attendus (optionnel)</label>
+                    <label>Qui sera là <span class="wizard-facultatif">facultatif</span></label>
                     <div class="hint">
-                        Ajoutez les personnes attendues : nom, email (pour invitations / CR), rôle.
-                        Vous pourrez les modifier après création depuis la fiche du brief.
+                        Un nom, un rôle ; une adresse si vous voulez les inviter ou leur envoyer le compte-rendu.
                     </div>
                     <div id="wizard-participants-list"
                          style="display:flex;flex-direction:column;gap:0.3rem;margin-top:0.3rem;"></div>
@@ -3461,33 +3601,50 @@
                 </div>
             </div>
 
-            {# ── Step 3 : Documents ── #}
+            {# ── Step 3 : Sources ──
+               Quatre portes d'entrée vers le contexte du brief, plus un
+               panier qui montre ce qui a été retenu, d'où ça vient et ce que
+               ça pèse. Les pickers eux-mêmes sont construits par
+               frontend/lib/source-pickers.js et montés dans <body> — donc
+               HORS de ce <form>, pour qu'aucun de leurs boutons ne puisse
+               déclencher la soumission implicite du wizard. #}
             <div id="wizard-step-documents" class="wizard-step">
-                <h2>3. Documents source (optionnel)</h2>
+                <h2>Ce que l'IA doit lire</h2>
                 <div class="wizard-question">
-                    <label for="wizard-drive-folder">Dossier Drive</label>
                     <div class="hint">
-                        Optionnel — si renseigné, les documents seront lus pour enrichir le brief.
-                        Collez l'URL du dossier <em>mesfichiers</em> (ou l'identifiant brut).
+                        Des documents, une réunion déjà préparée, un échange collé. Tout est
+                        facultatif — sans source, le brief s'appuie sur vos seules réponses.
                     </div>
-                    <input type="text" id="wizard-drive-folder"
-                           placeholder="https://mesfichiers.…/explorer/items/xxxxxxxx">
-                    <div style="margin-top:0.4rem;display:flex;gap:0.4rem;align-items:center;">
-                        <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-search-line fr-btn--icon-left"
-                                id="wizard-drive-test-btn">Vérifier l'accès</button>
-                        <span id="wizard-drive-test-spinner" style="display:none;color:#64748b;font-size:0.85rem;">
-                            Vérification en cours…
-                        </span>
+                    <div id="wizard-source-cards" class="wizard-source-cards">
+                        <button type="button" class="wizard-source-card" data-source-picker="drive">
+                            <span class="wizard-source-card-icon" aria-hidden="true">📁</span>
+                            <span class="wizard-source-card-title">Documents du Drive</span>
+                            <span class="wizard-source-card-desc">Parcourir vos dossiers et choisir des fichiers.</span>
+                        </button>
+                        <button type="button" class="wizard-source-card" data-source-picker="preparations">
+                            <span class="wizard-source-card-icon" aria-hidden="true">🗓️</span>
+                            <span class="wizard-source-card-title">Réunions précédentes</span>
+                            <span class="wizard-source-card-desc">Reprendre le brief ou le compte-rendu d'une réunion.</span>
+                        </button>
+                        <button type="button" class="wizard-source-card" data-source-picker="mail">
+                            <span class="wizard-source-card-icon" aria-hidden="true">✉️</span>
+                            <span class="wizard-source-card-title">Contenu d'un message</span>
+                            <span class="wizard-source-card-desc">Coller un échange qui donne le contexte.</span>
+                        </button>
+                        <button type="button" class="wizard-source-card" data-source-picker="link">
+                            <span class="wizard-source-card-icon" aria-hidden="true">🔗</span>
+                            <span class="wizard-source-card-title">Coller un lien</span>
+                            <span class="wizard-source-card-desc">L'URL d'un dossier Drive, comme avant.</span>
+                        </button>
                     </div>
-                    <div id="wizard-drive-test-result" style="margin-top:0.5rem;"></div>
+                    {# Alimenté par le panier : conserve le contrat historique
+                       (NATIVE_IDS du brouillon, body.drive_folder du POST). #}
+                    <input type="hidden" id="wizard-drive-folder" value="">
+                    <div id="wizard-sources-basket" style="margin-top:1rem;"></div>
                 </div>
-            </div>
 
-            {# ── Step 4 : Focus ── #}
-            <div id="wizard-step-focus" class="wizard-step">
-                <h2>4. Sur quoi concentrer l'analyse ?</h2>
-                <div class="wizard-question">
-                    <div class="hint">Cochez les axes pertinents (plusieurs choix possibles).</div>
+                <div class="wizard-question" style="margin-top:1.2rem;">
+                    <h3 class="fr-h6" style="margin-bottom:0.3rem;">Insister sur <span class="wizard-facultatif">facultatif</span></h3>
                     <div class="wizard-focus-grid">
                         <label><input type="checkbox" name="wizard-focus" value="Aspects budgétaires"> Aspects budgétaires</label>
                         <label><input type="checkbox" name="wizard-focus" value="Risques et points de vigilance"> Risques et points de vigilance</label>
@@ -3504,13 +3661,8 @@
                    autres sous-titres du wizard (sans classe, h3 héritait
                    du dimensionnement DSFR par défaut, démesuré). #}
                 <div class="wizard-question" style="margin-top:1.2rem;">
-                    <h3 class="fr-h6" style="margin-bottom:0.3rem;">Thématiques additionnelles</h3>
-                    <div class="hint">
-                        Ajoutez des sujets ou mots-clés spécifiques à votre contexte
-                        (ex. « Budget 2026 », « Plan de continuité »). Ces thématiques
-                        seront proposées en auto-complétion lors de vos prochaines
-                        préparations.
-                    </div>
+                    <h3 class="fr-h6" style="margin-bottom:0.3rem;">Un thème à vous <span class="wizard-facultatif">facultatif</span></h3>
+                    <div class="hint">Ex. « Budget 2026 », « Plan de continuité » — il vous sera reproposé la prochaine fois.</div>
                     <div id="wizard-themes-container" style="margin-top:0.6rem;"></div>
                 </div>
 
@@ -3518,26 +3670,16 @@
                 <div class="wizard-question" style="margin-top:1.2rem;">
                     <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
                         <input type="checkbox" id="wizard-send-cr-email">
-                        <span>Envoyer le CR aux participants à la fin de la transcription</span>
+                        <span>Envoyer le compte-rendu aux participants après la réunion</span>
                     </label>
                     <div class="hint" style="margin-top:0.3rem;">
-                        Requiert qu'au moins un participant ait une adresse email
-                        et que le serveur SMTP soit configuré côté infrastructure.
+                        Il faut qu'au moins un participant ait une adresse.
                     </div>
                 </div>
+                            <div id="wizard-coach-tip-recap" class="wizard-coach" aria-live="polite"></div>
             </div>
 
-            {# ── Step 5 : Récap ── #}
-            <div id="wizard-step-recap" class="wizard-step">
-                <h2>5. Récapitulatif</h2>
-                <p class="hint" style="margin-bottom:0.5rem;">
-                    Vérifiez les informations puis cliquez « Générer le brief ».
-                    La génération peut prendre quelques secondes selon la taille
-                    des documents Drive associés.
-                </p>
-                <div class="wizard-recap" id="wizard-recap-content"></div>
-            </div>
-
+            {# ── Step 4 : Focus ── #}
             <div id="wizard-status" class="wizard-status"></div>
             <div id="wizard-generation-progress" style="display:none;margin-top:0.6rem;"></div>
 
@@ -3555,7 +3697,7 @@
                     </button>
                     <button type="submit" class="fr-btn fr-btn--sm"
                             id="wizard-submit-btn" style="display:none;">
-                        Générer le brief
+                        Rédiger le brief
                     </button>
                 </div>
             </div>

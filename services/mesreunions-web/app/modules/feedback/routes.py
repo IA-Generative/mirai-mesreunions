@@ -21,6 +21,7 @@ if ROOT not in sys.path:
 
 from libs.shared.app.config import INTERNAL_API_TOKEN  # noqa: E402
 from libs.shared.app.database import with_db_retry  # noqa: E402
+from libs.shared.app.internal_url import internal_url, is_safe_segment  # noqa: E402
 
 from app.shared import get_current_user, require_auth  # noqa: E402
 from app.runtime import session_scope  # noqa: E402
@@ -41,7 +42,7 @@ def _ingester_base() -> str:
 
 def _call_ingester(method: str, path: str, *, json_body=None, params=None, timeout: int = 10):
     """Appel HTTP authentifié vers internal-ingester. Lève HTTPError ≥ 400."""
-    url = f"{_ingester_base()}{path}"
+    url = internal_url(_ingester_base(), path)
     resp = req.request(
         method, url,
         json=json_body, params=params,
@@ -394,6 +395,11 @@ def bulk_regenerate_files():
             continue
         # Résolution dual : external → internal (audio classique) OU
         # direct UAF id (sources externes YT/MCR/DINUM).
+        if not is_safe_segment(fid):
+            failed += 1
+            items.append({"file_id": fid, "status": "failed",
+                          "error": "invalid_file_id"})
+            continue
         uaf_id = _resolve_internal_audio_id(user_sub, fid) or fid
         try:
             r = _call_ingester(

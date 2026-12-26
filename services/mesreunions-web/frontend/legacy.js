@@ -15,6 +15,7 @@
 
 import './lib/bootstrap.js';  // doit charger avant tout (publie window.ALLOWED_AUDIO_EXTENSIONS etc.)
 import { formatDuration, formatDate } from './utils/format.js';
+import { markdownVersHtml } from './lib/markdown.js';
 
 const impactCache = {};
 const impactLoading = new Set();
@@ -517,7 +518,7 @@ async function _doSaveMeetingDatetime(fileId, iso, inputEl) {
     const statusEl = document.querySelector(`[data-meeting-dt-status-for="${fileId}"]`);
     const resetBtn = document.querySelector(`[data-meeting-dt-reset-for="${fileId}"]`);
     const saveBtn = document.querySelector(`[data-meeting-dt-save-for="${fileId}"]`);
-    if (statusEl) { statusEl.textContent = 'Enregistrement…'; statusEl.className = 'file-detail-meeting-status'; }
+    if (statusEl) { statusEl.textContent = 'Sauvegarde…'; statusEl.className = 'file-detail-meeting-status'; }
     try {
         const resp = await fetch(`/api/file/${fileId}/meeting-datetime`, {
             method: 'PATCH',
@@ -527,9 +528,9 @@ async function _doSaveMeetingDatetime(fileId, iso, inputEl) {
         const data = await resp.json();
         if (!resp.ok || !data.ok) throw new Error(data.error || 'save_failed');
         if (statusEl) {
-            statusEl.textContent = '✓ Enregistré';
+            statusEl.textContent = '✓ Sauvegardé';
             statusEl.className = 'file-detail-meeting-status saved';
-            setTimeout(() => { if (statusEl.textContent === '✓ Enregistré') statusEl.textContent = ''; }, 2500);
+            setTimeout(() => { if (statusEl.textContent === '✓ Sauvegardé') statusEl.textContent = ''; }, 2500);
         }
         // Met à jour la valeur "original" sur l'input pour neutraliser le
         // dirty-state (les boutons ✓/↺ se désactivent).
@@ -717,66 +718,17 @@ if (document.readyState === 'loading') {
 // confirmation pour refléter la vraie durée que Renouveler applique.
 const deviceRetentionDays = window.DEVICE_RETENTION_DAYS;
 
-// Mode "Mode avancé" pour les téléchargements : OFF (défaut) montre
-// le CR + audio interne + Transcription nettoyée + Synthèse narrative, le
-// reste va dans le menu "Autres". ON affiche tout à plat (pas de menu).
-// Persistant en sessionStorage. Astuce power-user non documentée : Alt
-// active un peek temporaire (sans changer l'état persistant) — pratique
-// pour jeter un œil sans toggler.
-let _dlAdvancedMode = false;
-try { _dlAdvancedMode = sessionStorage.getItem('mydevices-dl-mode') === 'advanced'; } catch(e){}
-let _altPeek = false;
-
-function effectiveAdvancedDl() { return _dlAdvancedMode || _altPeek; }
-
-function updateAdvancedToggleUi() {
-    const btn = document.getElementById('advanced-toggle');
-    if (btn) {
-        btn.classList.toggle('is-on', _dlAdvancedMode);
-        btn.classList.toggle('is-peek', _altPeek);
-        btn.setAttribute('aria-pressed', _dlAdvancedMode ? 'true' : 'false');
-    }
-    // body.adv-mode pilote la visibilité de .advanced-only (camion poubelle, etc.).
-    document.body.classList.toggle('adv-mode', effectiveAdvancedDl());
-}
-
-function toggleAdvancedDl() {
-    _dlAdvancedMode = !_dlAdvancedMode;
-    try { sessionStorage.setItem('mydevices-dl-mode', _dlAdvancedMode ? 'advanced' : 'simple'); } catch(e){}
-    updateAdvancedToggleUi();
-    refreshDownloadsBlocks();
-}
-
+// Le « Mode avancé » des téléchargements (à plat + aperçu par Alt + bouton de
+// purge) a été retiré le 2026-09-22 : les fichiers intermédiaires sont une
+// ligne REPLIÉE en bas du bloc de téléchargements de la fiche (un clic,
+// toujours là, rien à retenir). `refreshDownloadsBlocks` reste : la fiche
+// se relit quand un statut arrive.
 function refreshDownloadsBlocks() {
     document.querySelectorAll('.transcript-section[data-persistent-summary="1"]').forEach((container) => {
         const fileId = container.getAttribute('data-transcript-file-id');
         if (fileId) loadTranscriptStatus(fileId, container);
     });
 }
-
-// Peek temporaire via Alt enfoncé. Modifier-only keydown ne se répète
-// pas (autorepeat ignore Alt sur la plupart des navigateurs), donc on
-// fire bien une seule fois à l'appui.
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Alt' && !_altPeek) {
-        _altPeek = true;
-        updateAdvancedToggleUi();
-        refreshDownloadsBlocks();
-        e.preventDefault();
-    }
-});
-document.addEventListener('keyup', (e) => {
-    if (e.key === 'Alt' && _altPeek) {
-        _altPeek = false;
-        updateAdvancedToggleUi();
-        refreshDownloadsBlocks();
-    }
-});
-// Si la fenêtre perd le focus pendant un peek (Cmd+Tab…), on annule
-// pour ne pas rester coincé en mode peek.
-window.addEventListener('blur', () => {
-    if (_altPeek) { _altPeek = false; updateAdvancedToggleUi(); refreshDownloadsBlocks(); }
-});
 
 // Icônes SVG inline (Heroicons-like, simplifiés). Centralisées ici pour
 // que tous les boutons-icône partagent le même rendu et qu'on puisse les
@@ -935,17 +887,17 @@ function tokenIdShort(tokenValue) {
 
 function deviceTokenStateLabel(device) {
     const rawStatus = (device && device.status ? String(device.status) : '').toLowerCase();
-    if (rawStatus === 'revoked') return 'révoqué';
-    if (rawStatus === 'pending') return 'initialisation…';
+    if (rawStatus === 'revoked') return 'retiré';
+    if (rawStatus === 'pending') return 'en attente du scan';
     const endMs = new Date((device && (device.retention_expires_at || device.session_expires_at)) || '').getTime();
     if (Number.isFinite(endMs) && endMs <= Date.now()) return 'expiré';
-    return 'active';
+    return 'actif';
 }
 
 function deviceTokenStateColor(stateLabel) {
-    if (stateLabel === 'révoqué') return '#b91c1c';
+    if (stateLabel === 'retiré') return '#b91c1c';
     if (stateLabel === 'expiré') return '#b45309';
-    if (stateLabel === 'initialisation…') return '#64748b';
+    if (stateLabel === 'en attente du scan') return '#64748b';
     return '#166534';
 }
 // Publication globale des helpers partagés — consommés par tabs/devices.js
@@ -1112,6 +1064,10 @@ async function deleteFile(fileId, filenameRaw) {
         if (!resp.ok || !data.ok) throw new Error(data.error || 'delete_failed');
         // OK : force un loadSessions en arrière-plan pour resync compteurs / autres rows.
         loadSessions({ force: true });
+        // Le filet : « Annuler » pendant 10 s (lib/annuler-corbeille.js).
+        if (typeof window.annoncerCorbeille === 'function') {
+            window.annoncerCorbeille([{ type: 'file', id: fileId }], `« ${filename} » mise à la corbeille.`);
+        }
     } catch (e) {
         // Échec API : restaurer la row à sa position d'origine et alerter.
         if (revertSnapshot && revertSnapshot.parent) {
@@ -1243,11 +1199,11 @@ window.showUploadHelp = function showUploadHelp() {
                 Deux options :
             </p>
             <ul style="font-size:0.88rem;color:#1e293b;padding-left:1.1rem;">
-                <li><strong>Depuis ce poste</strong> : bouton « Fichiers » (un ou
-                    plusieurs fichiers) ou « Dossier » (un dossier complet) en haut
-                    à droite de cette page.</li>
-                <li><strong>Depuis l'appli mobile MIrAI (PWA)</strong> : enrôlez
-                    votre téléphone via un QR depuis l'onglet « Appareils »,
+                <li><strong>Depuis ce poste</strong> : « Importer un fichier audio » (un ou
+                    plusieurs fichiers) ou « Importer un dossier audio » (un dossier complet)
+                    en haut de cette page.</li>
+                <li><strong>Depuis l'appli mobile MIrAI (PWA)</strong> : associez
+                    votre téléphone via un QR depuis l'onglet « Associer mon téléphone »,
                     puis enregistrez ou choisissez un audio dans l'appli.</li>
             </ul>
             <div style="text-align:right;margin-top:0.8rem;">
@@ -1610,7 +1566,7 @@ async function _openRegenerateModal(fileId, scope) {
 
     const scopeLabel = scope === 'full'
         ? 'transcription + diarisation (refonte complète du pipeline)'
-        : 'comptes-rendus (étapes LLM seulement, instantané)';
+        : 'le compte-rendu et le résumé pour les absents';
     // Raisons préremplies cliquables : remplissent le textarea (un clic).
     // Differencie par scope : les raisons LLM-only concernent le CR/glossaire/
     // mise en forme aval ; les raisons full concernent la qualité audio /
@@ -1622,6 +1578,7 @@ async function _openRegenerateModal(fileId, scope) {
         'Speakers mal identifiés',
         'Trop de mots manquants',
     ] : [
+        'Il manque le résumé pour les absents',
         'Termes corrigés à répercuter dans le CR',
         'Glossaire mis à jour',
         'CR confus ou hors-sujet',
@@ -1634,13 +1591,23 @@ async function _openRegenerateModal(fileId, scope) {
     // pour ça qu'il régénère. On pré-sélectionne le preset correspondant
     // et on affiche un hint contextuel "N corrections en attente".
     let initialReason = '', initialChip = '', contextHint = '';
+    // Venu de l'onglet « Pour les absents » (fiche épurée) : la raison est connue.
+    const _btnMotif = document.querySelector(`[data-feedback-regen="${scope}"][data-feedback-file="${fileId}"]`);
+    const _motif = _btnMotif && _btnMotif.dataset.motif;
+    if (_btnMotif) delete _btnMotif.dataset.motif;
     if (scope === 'llm-only') {
+        contextHint = "L'IA refait : correction des sigles, nettoyage, reformulation, compte-rendu et résumé pour les absents (5 à 15 minutes).";
+    }
+    if (_motif === 'absents') {
+        initialChip = 'Il manque le résumé pour les absents';
+        initialReason = initialChip;
+    } else if (scope === 'llm-only') {
         const pending = (typeof getPendingCorrectionsCount === 'function')
             ? getPendingCorrectionsCount(fileId) : 0;
         if (pending > 0) {
             initialChip = 'Termes corrigés à répercuter dans le CR';
             initialReason = initialChip;
-            contextHint = `${pending} correction${pending > 1 ? 's' : ''} de transcription en attente sur ce fichier.`;
+            contextHint = `${pending} correction${pending > 1 ? 's' : ''} de transcription en attente sur ce fichier. ` + contextHint;
         }
     }
     const reason = await _promptRegenReason(scopeLabel, presets, {
@@ -1817,6 +1784,14 @@ function _ytLoadApi() {
     return _ytApiPromise;
 }
 
+// Trie l'index plat des words par timestamp de début. Le binary search
+// karaoke (applyKaraoke) suppose un tableau ordonné ; les timelines des
+// sources externes ne le garantissent pas. Tri stable sur (s, e).
+function _tcSortWordsFlat(arr) {
+    arr.sort((a, b) => (a.s - b.s) || (a.e - b.e));
+    return arr;
+}
+
 function _parseSpeakerTagged(text) {
     if (!text || typeof text !== 'string') return [];
     const lines = text.split('\n');
@@ -1834,7 +1809,14 @@ function _parseSpeakerTagged(text) {
                 end:   parseInt(m[4], 10) * 60 + parseFloat(m[5]),
                 text: '',
             };
-        } else if (current && line.startsWith('>')) {
+        } else if (current && line.trim()) {
+            // Toute ligne non vide sous un en-tête appartient au bloc.
+            // Le préfixe `>` est la forme canonique, mais un texte de
+            // sous-titre contenant un retour à la ligne interne produit des
+            // lignes de CONTINUATION sans `>` (cf.
+            // format_speaker_tagged_from_sentences côté bridge, qui écrit un
+            // seul `> ` devant un texte multi-lignes). Les ignorer faisait
+            // disparaître 54 % du transcript sur les imports YouTube.
             const t = line.replace(/^>\s?/, '').trim();
             current.text = current.text ? current.text + ' ' + t : t;
         }
@@ -2042,7 +2024,7 @@ async function mountTranscriptCorrector(container) {
         // Fallback : pas de speaker-tagged (échec diarisation) — afficher juste
         // la transcription brute non-éditable.
         container.innerHTML = `
-          <details class="transcript-corrector-fallback">
+          <details class="transcript-corrector-fallback" open>
             <summary>📜 Transcription complète (sans blocs interlocuteur)</summary>
             <pre class="transcript-corrector-raw">${escapeHtml(data.transcription_text || data.speaker_tagged_text || '(vide)')}</pre>
           </details>
@@ -2174,7 +2156,7 @@ async function mountTranscriptCorrector(container) {
               style="font-size:0.72rem;padding:1px 8px;border-radius:9999px;opacity:0;transition:opacity 0.3s;"></span>
       </div>`;
     container.innerHTML = `
-      <details class="transcript-corrector">
+      <details class="transcript-corrector" open>
         <summary class="transcript-corrector-summary">
           📜 Transcription de la réunion
           <span style="font-weight:400;font-size:0.78rem;color:#64748b;">
@@ -2463,7 +2445,7 @@ async function mountTranscriptCorrector(container) {
 
     // Index plat des words pour binary-search dans le timeupdate karaoke
     // (perf : un audio d'1h peut avoir ~10k words, on évite l'itération
-    // linéaire à chaque tick). Les words sont déjà ordonnés par ``s``.
+    // linéaire à chaque tick).
     // ``const`` sur l'array (mutation via splice OK pour _tcRebuildAfterEdit).
     const wordsFlat = [];
     blocks.forEach((b, blockIdx) => {
@@ -2474,6 +2456,14 @@ async function mountTranscriptCorrector(container) {
             }
         });
     });
+    // Le binary search d'applyKaraoke EXIGE un tableau trié par ``s``. On ne
+    // peut pas le supposer : les sources externes dont les segments se
+    // chevauchent (chunks video-ingest avec 15s de recouvrement) produisent
+    // une timeline en dents de scie, et une dichotomie sur un tableau non
+    // trié rend un résultat arbitraire — le mot actif ne se rallume plus
+    // passé le premier recul. Un tri ici (une fois, au mount) rend la
+    // recherche saine quelle que soit la qualité de la donnée.
+    _tcSortWordsFlat(wordsFlat);
     let lastActiveWordEl = null;
 
     // Exposé pour _patchVisibleTranscriptOccurrences (édition correct-term) :
@@ -2533,6 +2523,7 @@ async function mountTranscriptCorrector(container) {
                 }
             });
         });
+        _tcSortWordsFlat(wordsFlat);
         // Reset le pointeur du dernier mot actif (peut référencer un span
         // détruit par notre innerHTML replacement).
         if (lastActiveWordEl && !document.contains(lastActiveWordEl)) {
@@ -2554,14 +2545,16 @@ async function mountTranscriptCorrector(container) {
         return Number.isFinite(v) && v >= 0 ? v : 0.05;
     })();
 
-    // YouTube : les sous-titres auto ET getCurrentTime() de l'API IFrame
-    // accusent un léger retard vs la parole → le surlignage traîne. On
-    // ANTICIPE donc le karaoké d'un lead (positif = en avance), à l'inverse
-    // du lag audio. Tunable via localStorage.tc_karaoke_yt_lead (sec, float ;
-    // 0 = pas d'anticipation, augmenter si encore en retard).
+    // YouTube : avance du karaoké sur la vidéo (positif = en avance).
+    // Le 2026-06-11 un lead de 0,3 s avait corrigé un retard ; le 2026-09-22
+    // le PO constate l'inverse — le surlignage est EN AVANCE d'environ un mot
+    // (≈ 0,3 s) : le retard d'origine a disparu, le lead est resté. Défaut
+    // ramené à 0. Réglable par navigateur : localStorage.tc_karaoke_yt_lead
+    // (secondes, décimal ; négatif = retarder, positif = avancer).
     const YT_KARAOKE_LEAD_SEC = (() => {
-        const v = parseFloat(localStorage.getItem('tc_karaoke_yt_lead') || '0.3');
-        return Number.isFinite(v) ? v : 0.3;
+        let v = NaN;
+        try { v = parseFloat(localStorage.getItem('tc_karaoke_yt_lead') || '0'); } catch (e) { /* rien */ }
+        return Number.isFinite(v) ? v : 0;
     })();
 
     // Sync audio → text : pendant la lecture, highlight le bloc courant
@@ -2660,9 +2653,17 @@ async function mountTranscriptCorrector(container) {
                 if (_ytKaraokeRaf) cancelAnimationFrame(_ytKaraokeRaf);
                 return;
             }
-            if (_ytCtrl && typeof _ytCtrl.getState === 'function'
-                && _ytCtrl.getState() === 1) {
-                applyKaraoke((_ytCtrl.getTime() || 0) + YT_KARAOKE_LEAD_SEC);
+            // try/catch OBLIGATOIRE : l'appel précède la replanification du
+            // rAF ci-dessous. Une exception non rattrapée ici ne poserait
+            // jamais la frame suivante → la boucle meurt en silence et le
+            // karaoké s'arrête sans le moindre signal côté UI.
+            try {
+                if (_ytCtrl && typeof _ytCtrl.getState === 'function'
+                    && _ytCtrl.getState() === 1) {
+                    applyKaraoke((_ytCtrl.getTime() || 0) + YT_KARAOKE_LEAD_SEC);
+                }
+            } catch (e) {
+                console.warn('karaoke tick failed', e);
             }
             _ytKaraokeRaf = requestAnimationFrame(_ytKaraokeTick);
         };
@@ -3147,7 +3148,10 @@ function _openCrEditorModal(fileId, data) {
       </div>
     `;
     document.body.appendChild(wrap);
-    const close = () => wrap.remove();
+    const close = () => {
+        wrap.remove();
+        try { document.dispatchEvent(new CustomEvent('mesreunions:cr-ferme', { detail: { fileId } })); } catch (e) { /* rien */ }
+    };
     wrap.querySelector('.cr-editor-close').addEventListener('click', close);
     wrap.addEventListener('click', (ev) => { if (ev.target === wrap) close(); });
     wrap.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
@@ -3197,14 +3201,14 @@ function _openCrEditorModal(fileId, data) {
         }
         // Heuristique : si le texte contient des marqueurs markdown
         // structurels (titres ##, listes -, gras **), on le passe par
-        // marked.js. Sinon (typiquement la reformulation = texte continu
+        // lib/markdown.js. Sinon (typiquement la reformulation = texte continu
         // avec retours à la ligne), on le rend en <pre.cr-plain> pour
         // préserver les sauts de ligne sans transformation.
         const looksLikeMarkdown = /^(\s*#{1,6}\s|\s*[-*]\s|\s*\d+\.\s)/m.test(text)
             || /\*\*[^*]+\*\*/.test(text);
         let html;
-        if (looksLikeMarkdown && window.marked) {
-            try { html = window.marked.parse(text); }
+        if (looksLikeMarkdown) {
+            try { html = markdownVersHtml(text); }
             catch (e) { html = `<pre class="cr-plain">${escapeHtml(text)}</pre>`; }
         } else {
             html = `<pre class="cr-plain">${escapeHtml(text)}</pre>`;
@@ -4346,34 +4350,25 @@ async function loadSessions(opts) {
                 return `<div class="file-detail${isVirusBlocked ? ' file-detail-virus' : ''}" data-detail-file-id="${f.id}">
                     ${virusBanner}
                     <div class="file-detail-header">
-                        <button type="button" class="file-detail-back"
+                        <button type="button" class="file-detail-back fiche-retour"
                                 onclick="showFilesList()"
-                                title="Retour à la liste des réunions"
-                                aria-label="Retour à la liste">← Liste</button>
-                        <button type="button" class="icon-btn"
-                                onclick="deleteFile('${f.id}', '${escapeHtml(f.original_filename).replace(/'/g, '&#39;')}')"
-                                title="Mettre à la corbeille (supprimée automatiquement après 30 jours)"
-                                aria-label="Mettre à la corbeille">
-                            ${ICONS.trash}
-                        </button>
+                                title="Retour à la liste des réunions">← Mes réunions</button>
                     </div>
-                    <!-- Titre éditable : input flex + 2 boutons d'action
-                         (✓ valider activé si modifié, ↺ annuler activé si
-                         modifié = restore valeur originale) | bouton (i)
-                         info pipeline à l'extrême droite (cale à droite via
-                         margin-left:auto sur le (i)). La date d'upload est
-                         dans la techline ci-dessous (à droite du nom du
-                         fichier source). -->
+                    <!-- Fiche épurée (2026-09-22) : le titre se modifie sur place
+                         (✓ ↺ n'apparaissent que si le titre change) ; tout ce qui
+                         est rare — question, régénération, détails techniques,
+                         corbeille — est sous « ⋯ ». -->
                     <div class="file-detail-title-row">
                         <input class="file-detail-title-input file-detail-edit-input" type="text"
                                value="${escapeHtml(f.original_filename)}"
                                data-original-title="${escapeHtml(f.original_filename)}"
                                data-detail-title-for="${f.id}"
+                               aria-label="Titre de la réunion (modifiable)"
                                placeholder="Titre de la réunion" />
                         <button class="file-detail-action-btn file-detail-action-btn--validate file-detail-rename-btn"
                                 onclick="renameDetailTitle('${f.id}', this)"
-                                title="Enregistrer le nouveau titre"
-                                aria-label="Enregistrer le nouveau titre"
+                                title="Valider le nouveau titre"
+                                aria-label="Valider le nouveau titre"
                                 disabled>${ICONS.check}</button>
                         <button class="file-detail-action-btn file-detail-action-btn--revert"
                                 data-detail-title-revert-for="${f.id}"
@@ -4381,22 +4376,32 @@ async function loadSessions(opts) {
                                 title="Annuler les modifications"
                                 aria-label="Annuler les modifications du titre"
                                 disabled>${ICONS.revert}</button>
-                        <button class="file-detail-info-btn file-detail-info-btn--inline"
-                                type="button"
-                                data-file-info-btn="${f.id}"
-                                onclick="openFileInfoModal('${f.id}')"
-                                title="Détails techniques (statut, qualité, étapes IA, normalisation)"
-                                aria-label="Voir les détails techniques">i</button>
+                        <div class="fiche-pts-wrap">
+                            <button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary fiche-pts"
+                                    data-fiche-pts="${f.id}" aria-haspopup="menu" aria-expanded="false"
+                                    title="Autres actions">⋯<span class="fr-sr-only"> Autres actions</span></button>
+                            <div class="fiche-pts-menu" role="menu" hidden>
+                                <button type="button" role="menuitem" data-fiche-action="question">❓ Poser une question sur mes réunions</button>
+                                <button type="button" role="menuitem" data-fiche-action="regen-llm">🔄 Régénérer le compte-rendu et le résumé pour les absents <small>~10 min</small></button>
+                                ${(f.source_type || 'upload') === 'upload' ? `<button type="button" role="menuitem" data-fiche-action="regen-full">🔁 Refaire toute la transcription <small>long, ~1 h</small></button>` : ''}
+                                <button type="button" role="menuitem" data-fiche-action="infos" data-file-info-btn="${f.id}">ℹ️ Détails techniques</button>
+                                <div class="fiche-sep"></div>
+                                <button type="button" role="menuitem" class="fiche-danger" data-fiche-action="corbeille"
+                                        data-fiche-nom="${escapeHtml(f.original_filename)}">🗑 Mettre à la corbeille</button>
+                            </div>
+                        </div>
                     </div>
-                    <!-- Date *réelle* de la réunion, surchargée par
-                         l'utilisateur. NULL côté serveur = pas d'override,
-                         l'UI retombe sur created_at pour l'affichage et
-                         le tri. 2 boutons : ✓ valider (activé si la valeur
-                         courante diffère de la valeur initiale) et ↺
-                         annuler (revert à la valeur sauvegardée ; quand
-                         la valeur est inchangée, le ↺ devient "effacer
-                         l'override" pour retomber sur created_at). -->
-                    <div class="file-detail-meeting-row">
+                    <p class="fiche-meta">
+                        <span>${escapeHtml(fileDateLabel)}</span>
+                        <button type="button" class="fiche-lien" data-fiche-date="${f.id}"
+                                title="Saisir la date réelle de la réunion">modifier</button>
+                        ${fileDurLabel ? `<span aria-hidden="true">·</span><span>${escapeHtml(fileDurLabel)}</span>` : ''}
+                        <span aria-hidden="true">·</span>
+                        <span title="${escapeHtml(f.original_filename)}">${escapeHtml(_ficheSource(f, s))}</span>
+                        <span aria-hidden="true">·</span>
+                        <span title="Date d'import (immuable)">importée le ${escapeHtml(_formatDateCompact(f.created_at))}</span>
+                    </p>
+                    <div class="file-detail-meeting-row" data-fiche-date-editeur hidden>
                         <span class="file-detail-meeting-label">Date de la réunion :</span>
                         <input type="datetime-local"
                                class="file-detail-meeting-input file-detail-edit-input"
@@ -4407,8 +4412,8 @@ async function loadSessions(opts) {
                         <button class="file-detail-action-btn file-detail-action-btn--validate"
                                 data-meeting-dt-save-for="${f.id}"
                                 onclick="saveMeetingDatetime('${f.id}', document.querySelector('[data-meeting-dt-for=\\'${f.id}\\']'))"
-                                title="Enregistrer la date de réunion"
-                                aria-label="Enregistrer la date de réunion"
+                                title="Valider la date de réunion"
+                                aria-label="Valider la date de réunion"
                                 disabled>${ICONS.check}</button>
                         <button class="file-detail-action-btn file-detail-action-btn--revert"
                                 data-meeting-dt-reset-for="${f.id}"
@@ -4418,25 +4423,6 @@ async function loadSessions(opts) {
                                 ${f.meeting_datetime ? '' : 'disabled'}>${ICONS.revert}</button>
                         <span class="file-detail-meeting-status"
                               data-meeting-dt-status-for="${f.id}"></span>
-                    </div>
-                    <!-- Ligne sous le titre : date+durée à gauche, nom du
-                         fichier source au milieu, "Uploadé le ..." à droite
-                         (info immuable). Le bouton (i) info pipeline a
-                         migré sur la title row (à droite du nom de la
-                         réunion). -->
-                    <div class="file-detail-techline">
-                        <span class="file-row-meta">
-                            <span class="file-row-meta-date ${dateClass}">${escapeHtml(fileDateLabel)}</span>
-                            ${fileDurLabel ? `<span class="file-row-meta-dur">${escapeHtml(fileDurLabel)}</span>` : ''}
-                        </span>
-                        <span class="file-detail-source-filename"
-                              title="Nom d'origine du fichier audio">
-                            ${escapeHtml(f.original_filename)}
-                        </span>
-                        <span class="file-detail-upload-info"
-                              title="Date d'upload du fichier (immuable)">
-                            Uploadé le ${escapeHtml(_formatDateCompact(f.created_at))}
-                        </span>
                     </div>
                     <!-- transcript-section caché pour déclencher
                          loadTranscriptStatus qui met à jour la couleur du
@@ -4750,6 +4736,258 @@ function _buildInfoTooltip(status, engine, outputs, meta) {
     return lines.join('\n');
 }
 
+// ═══ La fiche d'une réunion (2026-09-22) ══════════════════════════════════
+// Maquette validée : 11 blocs → 5. En-tête (titre, une ligne de méta, « ⋯ »),
+// un état en une phrase, deux boutons (Télécharger ▾, Modifier), trois
+// onglets (Compte-rendu, Pour les absents, Transcription). Le compte-rendu
+// se LIT à l'écran : il fallait jusqu'ici le télécharger ou ouvrir la
+// modale d'édition. Les régénérations et les détails techniques passent
+// sous « ⋯ » ; les fichiers intermédiaires restent repliés dans Télécharger.
+
+const _ficheOnglet = new Map();   // fileId → 'cr' | 'absents' | 'tr' (survit au polling)
+
+const _FMT_TITRES = {
+    docx: 'Word (.docx)', odt: 'LibreOffice (.odt)', md: 'Markdown (.md)',
+    txt: 'Texte simple (.txt)', json: 'Données brutes (.json)', m4a: 'Audio',
+};
+
+function _ficheSource(f, s) {
+    const t = (f && f.source_type) || 'upload';
+    if (t === 'youtube') return 'YouTube';
+    if (t === 'mcr' || (f && f.origin === 'mcr_import')) return 'compte-rendu.mirai';
+    if (s && s.is_local_upload) return 'Fichier importé';
+    return 'Téléphone';
+}
+
+function _fichePastilles(url, exts) {
+    return exts.map((ext) => `<a class="fiche-fmt" href="${escapeHtml(url(ext))}" download target="_blank" rel="noopener"
+        role="menuitem" title="${escapeHtml(_FMT_TITRES[ext] || ext)}">${escapeHtml(ext)}</a>`).join('');
+}
+
+function _ficheLigne(libelle, pastilles, note) {
+    return `<div class="dl-ligne"><span>${escapeHtml(libelle)}${note ? ` <small>${escapeHtml(note)}</small>` : ''}</span><span class="fmts">${pastilles}</span></div>`;
+}
+
+// Du texte produit par un modèle, rendu en Markdown SANS HTML brut et sans
+// dépendre du CDN de marked : un rendu minimal (titres, listes, gras,
+// italique, paragraphes) sur un texte ÉCHAPPÉ d'abord — aucune balise venue
+// du texte ne peut s'exécuter, et la fiche reste lisible hors ligne.
+function _ficheEnLigne(t) {
+    return t
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
+}
+function _ficheMarkdown(texte) {
+    const lignes = escapeHtml(String(texte || '')).split(/\r?\n/);
+    const out = [];
+    let liste = null;   // 'ul' | 'ol' | null
+    let para = [];
+    const fermerPara = () => { if (para.length) { out.push(`<p>${_ficheEnLigne(para.join(' '))}</p>`); para = []; } };
+    const fermerListe = () => { if (liste) { out.push(`</${liste}>`); liste = null; } };
+    for (const brute of lignes) {
+        const l = brute.trim();
+        let m;
+        if (!l) { fermerPara(); fermerListe(); continue; }
+        if ((m = l.match(/^#{1,6}\s+(.*)$/))) { fermerPara(); fermerListe(); out.push(`<h2>${_ficheEnLigne(m[1])}</h2>`); continue; }
+        if ((m = l.match(/^[-*•]\s+(.*)$/))) {
+            fermerPara();
+            if (liste !== 'ul') { fermerListe(); out.push('<ul>'); liste = 'ul'; }
+            out.push(`<li>${_ficheEnLigne(m[1])}</li>`); continue;
+        }
+        if ((m = l.match(/^\d+[.)]\s+(.*)$/))) {
+            fermerPara();
+            if (liste !== 'ol') { fermerListe(); out.push('<ol>'); liste = 'ol'; }
+            out.push(`<li>${_ficheEnLigne(m[1])}</li>`); continue;
+        }
+        fermerListe();
+        para.push(l);
+    }
+    fermerPara(); fermerListe();
+    return out.join('');
+}
+
+function _ficheHtml(fileId, data, statusBadge, audioOptions) {
+    const o = data.outputs || {};
+    const id = encodeURIComponent(fileId);
+    const lignes = [];
+    const inter = [];
+    if (o['meeting-cr']) {
+        lignes.push(_ficheLigne('Compte-rendu', _fichePastilles((e) => `/api/file/meeting-cr/${e}/${id}`, ['docx', 'odt', 'md'])));
+    }
+    if (o['absentee']) {
+        lignes.push(_ficheLigne('Pour les absents', _fichePastilles((e) => `/api/file/transcript/absentee/${e}/${id}`, ['docx', 'odt', 'md'])));
+    }
+    for (const kind of ['transcript-cleaned', 'transcript-reformulated']) {
+        if (!o[kind]) continue;
+        const fmts = (TRANSCRIPT_KIND_FORMATS[kind] || ['txt']).slice().sort((a, b) => (a === 'docx' ? -1 : b === 'docx' ? 1 : 0));
+        lignes.push(_ficheLigne(TRANSCRIPT_KIND_LABELS[kind], _fichePastilles((e) => `/api/file/transcript/${kind}/${e}/${id}`, fmts)));
+    }
+    for (const a of (audioOptions || [])) {
+        const interne = (a.label || '').toLowerCase().includes('interne');
+        const liens = [];
+        if (a.stream) liens.push(`<a class="fiche-fmt" href="${escapeHtml(a.stream)}" target="_blank" rel="noopener" role="menuitem" title="Écouter dans le navigateur">▶ écouter</a>`);
+        if (a.dl) liens.push(`<a class="fiche-fmt" href="${escapeHtml(a.dl)}" download target="_blank" rel="noopener" role="menuitem" title="Télécharger l'audio">audio</a>`);
+        if (!liens.length) continue;
+        (interne ? lignes : inter).push(_ficheLigne(interne ? 'Audio de la réunion' : (a.label || 'Audio'), liens.join('')));
+    }
+    for (const kind of ['transcript', 'transcript-tagged', 'transcript-corrected']) {
+        if (!o[kind]) continue;
+        inter.push(_ficheLigne(TRANSCRIPT_KIND_LABELS[kind].replace(/\s*\(.*\)\s*$/, ''),
+            _fichePastilles((e) => `/api/file/transcript/${kind}/${e}/${id}`, TRANSCRIPT_KIND_FORMATS[kind] || ['txt']),
+            'étape intermédiaire'));
+    }
+    if (o['meeting-cr']) inter.push(_ficheLigne('Compte-rendu, données brutes', _fichePastilles((e) => `/api/file/meeting-cr/${e}/${id}`, ['json'])));
+    const interHtml = inter.length
+        ? `<details class="downloads-inter"><summary>Fichiers intermédiaires <span class="downloads-inter-nb">(${inter.length})</span></summary>${inter.join('')}</details>`
+        : '';
+    const menuDl = lignes.length || inter.length
+        ? `<div class="fiche-dl-wrap">
+              <button type="button" class="fr-btn" data-fiche-dl aria-haspopup="menu" aria-expanded="false">
+                <span aria-hidden="true">⬇&nbsp;</span>Télécharger le compte-rendu <span aria-hidden="true">&nbsp;▾</span></button>
+              <div class="fiche-dl-menu" role="menu" hidden>${lignes.join('')}${interHtml}</div>
+           </div>`
+        : '';
+    const modifier = o['meeting-cr']
+        ? `<button type="button" class="fr-btn fr-btn--secondary" data-cr-edit="${escapeHtml(fileId)}"
+                   title="Corriger le compte-rendu : sélectionnez un mot pour le corriger, retrouvez la source brute"><span aria-hidden="true">✎&nbsp;</span>Modifier le compte-rendu</button>`
+        : '';
+
+    const kp = (data.key_points_summary || '').trim();
+    const crMd = data.meeting_analysis_json ? _formatMeetingAnalysisAsMarkdown(data.meeting_analysis_json) : '';
+    const panneauCr = (kp || crMd)
+        ? `${kp ? `<h3 class="fiche-h">En bref</h3><div class="fiche-enbref fiche-cr">${_ficheMarkdown(kp)}</div>` : ''}
+           ${crMd ? `<div class="fiche-cr">${_ficheMarkdown(crMd)}</div>` : ''}`
+        : `<p class="fiche-vide">Le compte-rendu n'est pas encore prêt. Il apparaîtra ici dès la fin du traitement.</p>`;
+    // L'onglet « Pour les absents » est TOUJOURS là : une réunion sans résumé
+    // pour les absents le dit et propose de le rédiger, au lieu de faire
+    // disparaître l'onglet sans explication (vu en service le 22/09 : l'étape
+    // était désactivée côté chaîne, l'onglet n'apparaissait jamais).
+    const aAbsents = !!o['absentee'];
+    const traite = !!(o['meeting-cr'] || o['transcript']);
+    const panneauAbsents = aAbsents
+        ? '<p class="fiche-vide">Chargement…</p>'
+        : (traite
+            ? `<p class="fiche-vide">Le résumé pour les absents n'a pas encore été rédigé pour cette réunion.</p>
+               <button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-fiche-action="regen-llm">Rédiger le résumé pour les absents</button>
+               <p class="fiche-aide">L'IA relit la réunion et régénère aussi le compte-rendu (5 à 15 minutes).</p>`
+            : '<p class="fiche-vide">Il apparaîtra ici dès la fin du traitement.</p>');
+    return `${statusBadge}
+        <div class="fiche-actions">${menuDl}${modifier}</div>
+        <div class="fiche-onglets" role="tablist" aria-label="Contenu de la réunion">
+            <button type="button" role="tab" data-fiche-onglet="cr">Compte-rendu</button>
+            <button type="button" role="tab" data-fiche-onglet="absents">Pour les absents</button>
+            <button type="button" role="tab" data-fiche-onglet="tr">Transcription</button>
+        </div>
+        <div class="fiche-panneau" data-fiche-panneau="cr" role="tabpanel">${panneauCr}</div>
+        <div class="fiche-panneau" data-fiche-panneau="absents" role="tabpanel" data-dispo="${aAbsents ? '1' : '0'}" hidden>${panneauAbsents}</div>`;
+}
+
+function _ficheAppliquerOnglet(fileId, container, cle) {
+    const racine = container.closest('.file-detail') || container.parentNode;
+    const dispo = Array.from(container.querySelectorAll('[data-fiche-onglet]')).map((b) => b.getAttribute('data-fiche-onglet'));
+    if (!dispo.includes(cle)) cle = 'cr';
+    _ficheOnglet.set(fileId, cle);
+    container.querySelectorAll('[data-fiche-onglet]').forEach((b) => {
+        const on = b.getAttribute('data-fiche-onglet') === cle;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+    });
+    container.querySelectorAll('[data-fiche-panneau]').forEach((p) => {
+        p.hidden = p.getAttribute('data-fiche-panneau') !== cle;
+    });
+    if (racine) racine.setAttribute('data-onglet', cle);
+    if (cle === 'absents') {
+        const p = container.querySelector('[data-fiche-panneau="absents"]');
+        if (p && !p.dataset.charge && p.dataset.dispo === '1') {
+            p.dataset.charge = '1';
+            _fetchTranscriptText(fileId, 'absentee').then((texte) => {
+                p.innerHTML = (texte && texte.trim())
+                    ? `<div class="fiche-cr">${_ficheMarkdown(texte)}</div>`
+                    : '<p class="fiche-vide">Pas de résumé pour les absents sur cette réunion.</p>';
+            });
+        }
+    }
+}
+
+function _ficheMonter(fileId, container, data) {
+    _ficheAppliquerOnglet(fileId, container, _ficheOnglet.get(fileId) || 'cr');
+    container.querySelectorAll('[data-fiche-onglet]').forEach((b) => {
+        b.addEventListener('click', () => _ficheAppliquerOnglet(fileId, container, b.getAttribute('data-fiche-onglet')));
+        b.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+            const tous = Array.from(container.querySelectorAll('[data-fiche-onglet]'));
+            const i = tous.indexOf(b);
+            const cible = tous[(i + (ev.key === 'ArrowRight' ? 1 : tous.length - 1)) % tous.length];
+            cible.focus();
+            _ficheAppliquerOnglet(fileId, container, cible.getAttribute('data-fiche-onglet'));
+        });
+    });
+}
+
+// Menus de la fiche (« ⋯ », Télécharger ▾) et le lien « modifier » de la date.
+// Délégation globale : la fiche est re-rendue par le polling.
+function _ficheFermerMenus(sauf) {
+    document.querySelectorAll('.fiche-pts-menu, .fiche-dl-menu').forEach((m) => {
+        if (m === sauf) return;
+        m.hidden = true;
+        const b = m.parentNode && m.parentNode.querySelector('[aria-expanded]');
+        if (b) b.setAttribute('aria-expanded', 'false');
+    });
+}
+document.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    const bouton = t.closest('[data-fiche-pts], [data-fiche-dl]');
+    if (bouton) {
+        ev.preventDefault();
+        const menu = bouton.parentNode.querySelector('.fiche-pts-menu, .fiche-dl-menu');
+        const ouvrir = menu && menu.hidden;
+        _ficheFermerMenus(menu);
+        if (menu) { menu.hidden = !ouvrir; bouton.setAttribute('aria-expanded', ouvrir ? 'true' : 'false'); }
+        return;
+    }
+    const action = t.closest('[data-fiche-action]');
+    if (action) {
+        ev.preventDefault();
+        const racine = action.closest('.file-detail');
+        const fid = racine && racine.getAttribute('data-detail-file-id');
+        _ficheFermerMenus();
+        if (!fid) return;
+        const quoi = action.getAttribute('data-fiche-action');
+        if (quoi === 'question') {
+            if (typeof window.ouvrirQuestions === 'function' && window.ouvrirQuestions()) return;
+            if (window.showToast) window.showToast("Interroger mes réunions n'est pas disponible pour le moment.", 'info');
+        } else if (quoi === 'regen-llm' || quoi === 'regen-full') {
+            const cible = document.querySelector(`[data-feedback-regen="${quoi === 'regen-llm' ? 'llm-only' : 'full'}"][data-feedback-file="${CSS.escape(fid)}"]`);
+            if (cible && action.closest('[data-fiche-panneau="absents"]')) cible.dataset.motif = 'absents';
+            if (cible) cible.click();
+            else if (window.showToast) window.showToast('La régénération n\'est pas disponible pour cette réunion.', 'info');
+        } else if (quoi === 'infos') {
+            if (typeof window.openFileInfoModal === 'function') window.openFileInfoModal(fid);
+        } else if (quoi === 'corbeille') {
+            deleteFile(fid, action.getAttribute('data-fiche-nom') || '');
+        }
+        return;
+    }
+    const date = t.closest('[data-fiche-date]');
+    if (date) {
+        ev.preventDefault();
+        const racine = date.closest('.file-detail');
+        const ed = racine && racine.querySelector('[data-fiche-date-editeur]');
+        if (ed) {
+            ed.hidden = !ed.hidden;
+            date.textContent = ed.hidden ? 'modifier' : 'fermer';
+            if (!ed.hidden) { const i = ed.querySelector('input'); if (i) i.focus(); }
+        }
+        return;
+    }
+    if (!t.closest('.fiche-pts-menu, .fiche-dl-menu')) _ficheFermerMenus();
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') _ficheFermerMenus(); });
+// Après une correction dans la modale « Modifier le compte-rendu », la
+// fiche relit le compte-rendu (sinon l'écran montre l'ancien texte).
+document.addEventListener('mesreunions:cr-ferme', () => refreshDownloadsBlocks());
+
 async function loadTranscriptStatus(fileId, container) {
     try {
         // Mode summary : on tire le statut + flags + key_points + le CR
@@ -4830,6 +5068,7 @@ async function loadTranscriptStatus(fileId, container) {
             'transcript-cleaned':      { label: 'Suppression des hésitations et redites',       desc: 'LLM retire les passages parasites du discours oral (faux départs, "euh", redites, bruits ambiants verbalisés).' },
             'transcript-reformulated': { label: 'Synthèse narrative',                            desc: 'LLM reformule au style indirect ("X explique que…") pour une lecture rapide.' },
             'meeting-cr':              { label: 'Compte-rendu structuré',                       desc: 'LLM produit l\'analyse 5 sections : acteurs, thématiques, décisions, gaps, recommandations.' },
+            'absentee':                { label: 'Résumé pour les absents',                      desc: 'LLM rédige 150 à 300 mots pour qui n\'était pas là : décisions, actions, points ouverts.' },
         };
         let stepsDetails = '';
         // Diagnostic visible quand la transcription est terminée OU pendant
@@ -4953,22 +5192,23 @@ async function loadTranscriptStatus(fileId, container) {
                title="Écouter dans le navigateur" aria-label="Écouter">${ICONS.fmt_play}</a>`;
 
         // Direct (haut de section) = uniquement CR + audio (interne).
-        // Le reste passe dans la dropdown "Autres" :
-        //   - simple mode (default) : nettoyée + discours indirect seulement
-        //   - avancé (toggle ou Alt) : toutes les transcriptions + audios non-interne
+        // « Autres : » = transcription nettoyée + synthèse narrative.
+        // Les étapes intermédiaires (brute, par interlocuteur, sigles) et les
+        // audios d'origine/transcodé vont dans une ligne REPLIÉE « Fichiers
+        // intermédiaires » — ex-mode avancé (retiré le 2026-09-22).
         const SIMPLE_OTHER_KINDS = new Set([
             'transcript-cleaned',
             'transcript-reformulated',
         ]);
-        const advanced = effectiveAdvancedDl();
+        const interRows = [];
         for (const kind of Object.keys(TRANSCRIPT_KIND_LABELS)) {
             if (!outputs[kind]) continue;
-            if (!advanced && !SIMPLE_OTHER_KINDS.has(kind)) continue;
             const formats = TRANSCRIPT_KIND_FORMATS[kind] || ['txt'];
             const icons = formats.map((ext) =>
                 fmtIconHtml(ext, `/api/file/transcript/${kind}/${ext}/${fileId}`)
             ).join('');
-            otherRows.push({ label: TRANSCRIPT_KIND_LABELS[kind], iconsHtml: icons });
+            (SIMPLE_OTHER_KINDS.has(kind) ? otherRows : interRows)
+                .push({ label: TRANSCRIPT_KIND_LABELS[kind], iconsHtml: icons });
         }
 
         // Audios : interne → accès direct (toujours visible) ; les variantes
@@ -4983,11 +5223,11 @@ async function loadTranscriptStatus(fileId, container) {
                     label: "Écouter / Télécharger l'audio (interne)",
                     iconsHtml: icons.join(''),
                 });
-            } else if (advanced) {
+            } else {
                 const icons = [];
                 if (a.dl) icons.push(audioDlIcon(a.dl));
                 if (a.stream) icons.push(audioPlayIcon(a.stream));
-                otherRows.push({ label: a.label, iconsHtml: icons.join('') });
+                interRows.push({ label: a.label, iconsHtml: icons.join('') });
             }
         }
 
@@ -5004,7 +5244,7 @@ async function loadTranscriptStatus(fileId, container) {
         }
 
         let dropdownBlock = '';
-        if (defaultRows.length > 0 || otherRows.length > 0) {
+        if (defaultRows.length > 0 || otherRows.length > 0 || interRows.length > 0) {
             const defaultHtml = defaultRows.map(r => `
                 <div class="downloads-row">
                     <span class="downloads-row-label">${escapeHtml(r.label)}</span>
@@ -5035,14 +5275,34 @@ async function loadTranscriptStatus(fileId, container) {
                               data-other-icons-for="${selectId}"></span>
                     </div>`;
             }
-            dropdownBlock = `<div class="downloads-block">${defaultHtml}${otherSection}</div>`;
+            // Les fichiers intermédiaires : repliés, un clic, toujours là.
+            let interSection = '';
+            if (interRows.length > 0) {
+                interSection = `<details class="downloads-inter">
+                    <summary>Fichiers intermédiaires <span class="downloads-inter-nb">(${interRows.length})</span></summary>
+                    ${interRows.map(r => `
+                    <div class="downloads-row downloads-row--inter">
+                        <span class="downloads-row-label">${escapeHtml(r.label)}</span>
+                        <span class="downloads-row-icons">${r.iconsHtml}</span>
+                    </div>`).join('')}
+                </details>`;
+            }
+            dropdownBlock = `<div class="downloads-block">${defaultHtml}${otherSection}${interSection}</div>`;
         }
 
         // Le CR éditable est désormais exposé via une modale ouverte par
         // le bouton ✏️ "Modifier" sur la ligne "Compte-rendu structuré"
         // (cf dropdownBlock plus haut). On stocke `data` sur le container
         // pour que le click-handler global puisse y accéder sans re-fetch.
-        container.innerHTML = `${statusBadge}${subtitle}${dropdownBlock}`;
+        // Vue détail (fiche épurée, 2026-09-22) : état, deux boutons, trois
+        // onglets, le compte-rendu LISIBLE à l'écran. La liste (mode compact)
+        // garde son rendu historique.
+        if (persistent) {
+            container.innerHTML = _ficheHtml(fileId, data, statusBadge, audioOptions);
+            _ficheMonter(fileId, container, data);
+        } else {
+            container.innerHTML = `${statusBadge}${subtitle}${dropdownBlock}`;
+        }
         if (persistent && data) {
             container._mesreunionsCrData = data;
             // Prefetch en arrière-plan des textes non-CR qui n'ont PAS été
@@ -5250,14 +5510,16 @@ let _tabsInitialised = false;
 const TAB_HEADER_LABELS = {
     transfers: 'Mes réunions IA',
     brief: 'Préparation de réunion',
-    devices: 'Mes appareils',
-    generate: 'Enrôlement d\'appareil',
+    devices: 'Associer mon téléphone',
+    generate: 'Associer mon téléphone',
     trash: 'Corbeille',
 };
 function activateTab(tabName) {
     document.querySelectorAll('.tab-btn').forEach((b) => {
         const on = b.getAttribute('data-tab') === tabName;
         b.setAttribute('aria-selected', on ? 'true' : 'false');
+        // La barre est un fr-nav (2026-09-22) : l'entrée courante se dit par aria-current.
+        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     document.querySelectorAll('.tab-pane').forEach((p) => {
         p.classList.toggle('is-active', p.getAttribute('data-tab') === tabName);
@@ -5417,7 +5679,7 @@ window.activateTab = activateTab;
 // handlers JS déjà bindés (mountPanel devices.js sur panel-generate).
 window.openEnrollModal = function openEnrollModal() {
     const panel = document.getElementById('panel-generate');
-    if (!panel) { alert('Formulaire d\'enrôlement indisponible.'); return; }
+    if (!panel) { alert('Formulaire d\'association du téléphone indisponible.'); return; }
     document.querySelectorAll('.enroll-modal-wrap').forEach((el) => el.remove());
 
     const wrap = document.createElement('div');
@@ -5435,7 +5697,7 @@ window.openEnrollModal = function openEnrollModal() {
         <div style="display:flex;justify-content:space-between;align-items:center;
                     padding:0.7rem 1rem;border-bottom:1px solid #e2e8f0;background:#f0f6ff;">
           <div id="enroll-modal-title" style="font-weight:600;color:#0c4498;font-size:1rem;">
-            ➕ Enrôler un nouvel appareil
+            📱 Associer en sécurité votre téléphone
           </div>
           <button type="button" class="enroll-modal-close" aria-label="Fermer"
                   style="background:transparent;border:0;font-size:1.3rem;cursor:pointer;color:#64748b;">×</button>
@@ -5467,11 +5729,17 @@ window.openEnrollModal = function openEnrollModal() {
     //  - on cache l'alerte warning (info conservée mais on l'allège dans le
     //    contexte modal pour ne montrer que l'essentiel).
     // À la fermeture, tout est restauré (le reset des styles inline).
+    // L'assistant (étapes, bandeau, voies) reste entier dans la modale : seul le
+    // titre de page (répété par la modale) et le retour disparaissent.
     const hideEls = [];
-    panel.querySelectorAll('h1, .subtitle, .fr-alert').forEach((el) => {
+    panel.querySelectorAll('h1').forEach((el) => {
         hideEls.push({ el, prev: el.style.display });
         el.style.display = 'none';
     });
+    // Les trois étapes ne se montrent qu'une fois : vues maintenant.
+    const _etapes = panel.querySelector('#assistant-etapes');
+    const _dejaVu = !_etapes || _etapes.style.display === 'none';
+    if (typeof window.marquerAssistantVu === 'function') window.marquerAssistantVu();
     const backBtn = panel.querySelector('[data-action="back-to-devices"]');
     let backBtnParent = null;
     if (backBtn && backBtn.parentNode) {
@@ -5480,6 +5748,8 @@ window.openEnrollModal = function openEnrollModal() {
     }
 
     const close = () => {
+        // À la prochaine ouverture, l'explication a été vue.
+        if (_etapes && !_dejaVu) _etapes.style.display = 'none';
         // Restaure le panel à sa place d'origine + classes DSFR initiales
         // (sinon DSFR ne peut plus le gérer après) + visibilités initiales
         // des H1/subtitle/alert cachés pendant le modal.
@@ -5514,10 +5784,15 @@ function pickDefaultTab(hasActiveDevice) {
         try { target = sessionStorage.getItem('mydevices-active-tab'); } catch (e) {}
     }
     if (!target) {
-        // Sans device : on guide direct vers le formulaire d'enrôlement.
-        // Avec device : vue principale = transferts/analyses.
-        target = hasActiveDevice ? 'transfers' : 'generate';
+        // R1 (2026-09-21) : l'écran s'ouvre TOUJOURS sur « Mes réunions » et ses trois
+        // actions. Il ouvrait l'enrôlement à qui n'avait pas de téléphone associé — soit
+        // presque tout le monde —, mais `generate` n'est plus un panneau (c'est une
+        // fenêtre) : l'en-tête annonçait « Associer mon téléphone » au-dessus de la liste
+        // des réunions, et aucun onglet n'était sélectionné.
+        target = 'transfers';
     }
+    // Un ancien choix mémorisé (`generate`) désigne désormais l'onglet du téléphone.
+    if (target === 'generate') target = 'devices';
     activateTab(target);
     // Lien entrant /reunion/<id> (cf. main.reunion_page) : ?file=<uaf_id>
     // ouvre la fiche, ?t=<secondes> s'y place. Les paramètres sont retirés
@@ -5562,7 +5837,6 @@ function pickDefaultTab(hasActiveDevice) {
 // les ré-exports `export const ... = window.<fn>` sont résolus.
 const _WINDOW_EXPORTS = {
     // Mode avancé (header)
-    toggleAdvancedDl,
     // Liste / détail / chevron / corbeille (sessions + fichiers)
     showFileDetail,
     showFilesList,
@@ -5604,7 +5878,6 @@ for (const [name, fn] of Object.entries(_WINDOW_EXPORTS)) {
 
 setupTabs();
 updateDeviceFilterButton();
-updateAdvancedToggleUi();
 // Feedback visuel sur clic d'une icône de téléchargement : flash + scale.
 // Délégation globale — fonctionne pour les boutons re-rendus par
 // loadTranscriptStatus sans re-bind à chaque refresh.

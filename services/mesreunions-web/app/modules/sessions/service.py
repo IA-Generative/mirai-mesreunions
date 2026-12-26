@@ -22,6 +22,7 @@ import requests as req
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", ".."))
 from libs.shared.app.config import INTERNAL_API_TOKEN  # noqa: E402
+from libs.shared.app.internal_url import internal_url  # noqa: E402
 from libs.shared.app.models import UploadSession, UploadedFile, UploadStatus  # noqa: E402
 from libs.shared.app.s3_helper import delete_object, object_exists  # noqa: E402
 
@@ -48,6 +49,9 @@ TRANSCRIPT_KIND_TO_COLUMN = {
     "transcript-corrected": "glossary_corrected_text",
     "transcript-cleaned": "cleaned_text",
     "transcript-reformulated": "reformulated_text",
+    # « Pour les absents » (2026-09-22) : lu à l'écran depuis longtemps, il
+    # n'avait pas de téléchargement — la fiche épurée en propose un.
+    "absentee": "absentee_summary",
 }
 
 
@@ -241,7 +245,7 @@ def _request_internal_ingester_api(path: str, *, json_body=None, params=None,
     base = os.getenv("FILE_PULLER_INTERNAL_BASE_URL", "http://internal-ingester:8090").rstrip("/")
     resp = req.request(
         method,
-        f"{base}{path}",
+        internal_url(base, path),
         json=json_body,
         params=params,
         headers={

@@ -1,0 +1,57 @@
+# Preview d'une PR vers beta : poser le label `beta-preview` publie l'image `pr-<n>-<sha8>` ; Argo CD
+# crée l'environnement, le suit à chaque commit, et le retire à la fermeture ou au retrait du label.
+# Jamais pour une PR de fork.
+name: Preview
+
+on:
+  pull_request:
+    branches: [beta]
+    # Pas `opened` : une PR créée avec le label émet aussi `labeled`, et les deux runs simultanés
+    # s'annulaient, ce qui laissait un check en échec sur la PR.
+    types: [synchronize, reopened, labeled]
+
+permissions: {}
+
+concurrency:
+  # Un label étranger ne doit pas annuler la construction en cours.
+  group: preview-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name != 'beta-preview' && github.run_id || 'image' }}
+  cancel-in-progress: true
+
+jobs:
+  infos:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'beta-preview')
+      && (github.event.action != 'labeled' || github.event.label.name == 'beta-preview')
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "tag=pr-${PR}-${SHA::8}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [infos]
+    uses: dnum-mi/fabnum-cicd/.github/workflows/build-docker.yml@v0.25.7
+    permissions:
+      contents: read
+      packages: write
+    with:
+      IMAGE_NAME: ghcr.io/ia-generative/mirai-mesreunions
+      IMAGE_TAG: ${{ needs.infos.outputs.tag }}
+      IMAGE_DOCKERFILE: deploy/docker/Dockerfile
+      IMAGE_CONTEXT: .
+      PUSH: true
+      BUILD_ARM64: false
+      CACHE: true
+      # L'image est construite sur le commit de fusion de la PR ; elle annonce le commit de tête.
+      BUILD_ARGS: |
+        VERSION=${{ needs.infos.outputs.tag }}
+        COMMIT=${{ github.event.pull_request.head.sha }}
+        BUILD=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        CODE_DATE=${{ github.event.pull_request.updated_at }}
+        SOURCE=${{ github.server_url }}/${{ github.repository }}

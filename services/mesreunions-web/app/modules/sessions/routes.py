@@ -36,6 +36,7 @@ from libs.shared.app.models import (  # noqa: E402
 from libs.shared.app.s3_helper import download_fileobj, delete_object, object_exists  # noqa: E402
 from libs.shared.app.security import verify_bearer_token  # noqa: E402
 from libs.shared.app.database import with_db_retry  # noqa: E402
+from libs.shared.app.internal_url import internal_url  # noqa: E402
 from libs.shared.app.upload_helpers import (  # noqa: E402
     build_stored_filename, is_allowed_audio_filename, publish_av_scan_message,
     looks_like_audio, sniff_audio_magic, magic_bytes_enforced,
@@ -64,7 +65,7 @@ def _request_internal_ingester_api(path, *, json_body=None, params=None,
     base = os.getenv("FILE_PULLER_INTERNAL_BASE_URL",
                      "http://internal-ingester:8090").rstrip("/")
     resp = req.request(
-        method, f"{base}{path}",
+        method, internal_url(base, path),
         json=json_body, params=params,
         headers={
             "Authorization": f"Bearer {INTERNAL_API_TOKEN}",
@@ -918,6 +919,10 @@ def api_file_transcript_download(kind, ext, file_id):
         if not text:
             return jsonify({"error": f"{kind}_unavailable"}), 410
         stem = svc.build_download_basename(file_obj, audio, kind)
+        if kind == "absentee" and "absents" not in stem:
+            # Le titre suggéré par l'IA est le même pour tous les documents :
+            # sans suffixe, « Pour les absents » écraserait le compte-rendu.
+            stem = f"{stem} - pour les absents"
         from app.transcript_formats import (
             text_to_docx_bytes, text_to_odt_bytes,
             text_to_plain_string, text_to_md_string,

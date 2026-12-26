@@ -1,0 +1,212 @@
+# Chart de Mes réunions. Une seule image sert tous les composants.
+#
+# Deux zones, deux clusters, deux installations de ce chart : `zone` choisit laquelle. Un composant
+# n'est rendu que dans SA zone (`zone` du composant, interne par défaut) : un composant ajouté ici ne
+# peut pas partir par oubli dans la zone exposée à internet.
+#
+# Ce dépôt est public : aucune adresse réelle ici. Ce qui dépend de l'environnement (env, hôte)
+# est fourni par le dépôt de déploiement, et les secrets existent déjà dans le namespace.
+#
+# Hors du chart, posés à part : bases, secrets, politiques réseau, certificats, autoscalers.
+zone: interne        # interne | externe
+
+image:
+  repository: ghcr.io/ia-generative/mirai-mesreunions
+  tag: ""            # requis : beta-<sha8> ou pr-<n>-<sha>
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+commonLabels: {}
+podAnnotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  host: ""
+  tlsSecretName: ""
+  annotations: {}
+
+# Clé = nom du Deployment. `env` : NOM: "valeur", ou NOM: {secret: x, key: y, optional: true}.
+# Sans `replicas`, le nombre de pods n'est pas géré ici (il l'est par un autoscaler).
+composants:
+  mesreunions-web:
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: mesreunions-web}
+    workingDir: /app/services/mesreunions-web
+    command: [gunicorn, -w, "2", --timeout, "300", -b, "0.0.0.0:8080", "app.main:application"]
+    probe: {path: /healthz, port: 8080, livenessDelay: 10}
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+    service:
+      port: 8080
+      # Des états vivent en mémoire de processus : un navigateur reste sur le même pod.
+      sessionAffinity: ClientIP
+
+  admin-console:
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: admin-console}
+    workingDir: /app/services/admin-console
+    command: [gunicorn, -w, "2", --timeout, "300", -b, "0.0.0.0:8082", "app.main:application"]
+    probe: {path: /healthz, port: 8082, livenessDelay: 10}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    envFrom: []
+    env: {}
+    service: {port: 8082}
+
+  device-token-authority:
+    enabled: true
+    replicas: 1
+    selector: {app: device-token-authority}
+    workingDir: /app/services/device-token-authority
+    command: [gunicorn, -w, "2", --timeout, "300", -b, "0.0.0.0:8091", "app.main:application"]
+    probe: {path: /healthz, port: 8091}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    envFrom: []
+    env: {}
+    service: {port: 8091}
+
+  internal-ingester:
+    enabled: true
+    selector: {app: internal-ingester}
+    workingDir: /app/services/dmz-to-internal-bridge
+    command: [gunicorn, -w, "2", --timeout, "300", -b, "0.0.0.0:8090", "app.puller:application"]
+    probe: {path: /healthz, port: 8090}
+    strategy:
+      type: RollingUpdate
+      rollingUpdate: {maxSurge: 100%, maxUnavailable: 50%}
+    resources:
+      requests: {cpu: 200m, memory: 1Gi}
+      limits: {cpu: "1", memory: 4Gi}
+    envFrom: []
+    env: {}
+    volumes:
+      - name: kevent-glossary
+        configMap: {name: kevent-glossary, optional: true}
+    volumeMounts:
+      - {name: kevent-glossary, mountPath: /app/glossaire, readOnly: true}
+    service: {port: 8090}
+
+  transcription-relay:
+    enabled: true
+    selector: {app: transcription-relay}
+    workingDir: /app/services/transcription-relay
+    command: [python, -m, app.main]
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+
+  video-ingest-api:
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: video-ingest, component: api}
+    workingDir: /app/services/video_ingest
+    command: [gunicorn, -w, "2", -b, "0.0.0.0:8000", "app.api:create_app()"]
+    probe: {path: /health, port: 8000, readinessDelay: 3, readinessPeriod: 5, livenessDelay: 10}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    envFrom: []
+    env: {}
+    service: {name: video-ingest, port: 8000, portName: http, labels: {app: video-ingest}}
+
+  video-ingest-mcp:
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: video-ingest, component: mcp}
+    workingDir: /app/services/video_ingest
+    command: [python, -m, app.mcp_server]
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    envFrom: []
+    env: {}
+    service: {port: 8001, portName: mcp, labels: {app: video-ingest}}
+
+  video-ingest-worker:
+    enabled: true
+    replicas: 1
+    labels: {tier: worker}
+    selector: {app: video-ingest, component: worker}
+    workingDir: /app/services/video_ingest
+    command: [python, -m, app.worker]
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+    envFrom: []
+    env: {}
+
+  # --- Zone externe : dépôt depuis le téléphone, antivirus, normalisation audio, passage à l'interne.
+  mobile-upload-pwa:
+    zone: externe
+    enabled: true
+    replicas: 1
+    labels: {tier: frontend}
+    selector: {app: mobile-upload-pwa}
+    workingDir: /app/services/mobile-upload-pwa
+    command: [gunicorn, -k, eventlet, -w, "1", --timeout, "300", -b, "0.0.0.0:8081", "app.main:application"]
+    probe: {path: /healthz, port: 8081, livenessDelay: 10}
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+    service: {port: 8081}
+
+  clamav-scanner:
+    zone: externe
+    enabled: true
+    replicas: 1
+    labels: {tier: worker}
+    selector: {app: clamav-scanner}
+    workingDir: /app/services/clamav-scanner
+    command: [python, -m, app.main]
+    strategy: &remplacement-rapide
+      type: RollingUpdate
+      rollingUpdate: {maxSurge: 100%, maxUnavailable: 50%}
+    resources:
+      requests: {cpu: 200m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    envFrom: []
+    env: {}
+
+  audio-normalizer:
+    zone: externe
+    enabled: true
+    labels: {tier: worker}
+    selector: {app: audio-normalizer}
+    workingDir: /app/services/audio-normalizer
+    command: [python, -m, app.main]
+    strategy: *remplacement-rapide
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "2", memory: 1Gi}
+    envFrom: []
+    env: {}
+
+  dmz-to-internal-bridge:
+    zone: externe
+    enabled: true
+    labels: {tier: worker}
+    selector: {app: dmz-to-internal-bridge}
+    workingDir: /app/services/dmz-to-internal-bridge
+    command: [python, -m, app.main]
+    strategy: *remplacement-rapide
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    envFrom: []
+    env: {}

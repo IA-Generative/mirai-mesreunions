@@ -1,0 +1,118 @@
+{{- $tag := required "image.tag est requis (beta-<sha8> ou pr-<n>-<sha>)" .Values.image.tag }}
+{{- if not (has .Values.zone (list "interne" "externe")) }}
+{{- fail "zone doit valoir interne ou externe" }}
+{{- end }}
+{{- range $nom, $c := .Values.composants }}
+{{- if and $c.enabled (eq ($c.zone | default "interne") $.Values.zone) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $nom }}
+  labels:
+    {{- toYaml (mergeOverwrite (dict) $.Values.commonLabels $c.selector ($c.labels | default dict)) | nindent 4 }}
+spec:
+  {{- if hasKey $c "replicas" }}
+  replicas: {{ $c.replicas }}
+  {{- end }}
+  {{- with $c.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- toYaml $c.selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml (mergeOverwrite (dict) $.Values.commonLabels $c.selector ($c.labels | default dict)) | nindent 8 }}
+      {{- with $.Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $nom }}
+          image: "{{ $.Values.image.repository }}:{{ $tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          workingDir: {{ $c.workingDir }}
+          command: {{ toJson $c.command }}
+          {{- with $c.service }}
+          ports:
+            - containerPort: {{ .port }}
+          {{- end }}
+          {{- with $c.envFrom }}
+          envFrom:
+            {{- range . }}
+            - secretRef: {name: {{ . }}}
+            {{- end }}
+          {{- end }}
+          {{- with $c.env }}
+          env:
+            {{- range $k, $v := . }}
+            {{- if kindIs "map" $v }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $v.secret }}
+                  key: {{ $v.key }}
+                  {{- if $v.optional }}
+                  optional: true
+                  {{- end }}
+            {{- else }}
+            - name: {{ $k }}
+              value: {{ $v | toString | quote }}
+            {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- with $c.probe }}
+          readinessProbe:
+            httpGet: {path: {{ .path }}, port: {{ .port }}}
+            initialDelaySeconds: {{ .readinessDelay | default 5 }}
+            periodSeconds: {{ .readinessPeriod | default 10 }}
+          livenessProbe:
+            httpGet: {path: {{ .path }}, port: {{ .port }}}
+            initialDelaySeconds: {{ .livenessDelay | default 5 }}
+            periodSeconds: 30
+          {{- end }}
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          {{- with $c.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $c.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- with $c.service }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name | default $nom }}
+  labels:
+    {{- toYaml (mergeOverwrite (dict "app" $nom) $.Values.commonLabels (.labels | default dict)) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- toYaml $c.selector | nindent 4 }}
+  ports:
+    - port: {{ .port }}
+      targetPort: {{ .port }}
+      protocol: TCP
+      {{- with .portName }}
+      name: {{ . }}
+      {{- end }}
+  {{- if eq (.sessionAffinity | default "None") "ClientIP" }}
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP: {timeoutSeconds: 3600}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

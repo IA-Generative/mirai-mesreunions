@@ -1,0 +1,5 @@
+apiVersion: v2
+name: mesreunions
+description: Mes réunions, zone interne ou zone externe selon la valeur zone
+type: application
+version: 0.1.0

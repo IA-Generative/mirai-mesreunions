@@ -13,6 +13,8 @@ par ``app.runtime``.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
 import os
 import secrets
@@ -54,6 +56,24 @@ def _oidc_request_with_retry(method, url, *, max_attempts=3, retry_delay=0.7, **
     raise RuntimeError("OIDC request failed unexpectedly")
 
 
+def safe_next_target(raw: "str | None") -> "str | None":
+    """Valide une destination de retour après connexion.
+
+    N'accepte qu'un chemin interne : une URL absolue permettrait à un lien
+    entrant de faire rebondir l'utilisateur vers un site tiers juste après
+    son authentification (open redirect). ``//evil.tld`` et les schémas
+    exotiques sont donc refusés au même titre que ``https://…``.
+    """
+    if not raw or not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate.startswith("/") or candidate.startswith("//"):
+        return None
+    if "\\" in candidate or "\n" in candidate or "\r" in candidate:
+        return None
+    return candidate[:500]
+
+
 @bp.route("/login")
 def login():
     oidc_cfg = get_oidc_cfg()
@@ -61,6 +81,22 @@ def login():
     nonce = secrets.token_urlsafe(24)
     session["oidc_state"] = state
     session["oidc_nonce"] = nonce
+    # Mémorise la page demandée : sans ça, un lien entrant portant des
+    # paramètres (cf. /preparer) perd tout son contexte quand l'utilisateur
+    # n'était pas déjà connecté, et atterrit sur l'accueil.
+    target = safe_next_target(request.args.get("next"))
+    if target:
+        session["post_login_next"] = target
+    else:
+        session.pop("post_login_next", None)
+    # PKCE (S256) : un code intercepté ne vaut rien sans le vérificateur, et un
+    # client Keycloak public (previews par PR) l'exige. Sans effet sur un client
+    # confidentiel qui ne le demande pas.
+    verifier = secrets.token_urlsafe(48)
+    session["oidc_verifier"] = verifier
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
     params = {
         "response_type": "code",
         "client_id": oidc_cfg.client_id,
@@ -68,6 +104,8 @@ def login():
         "scope": get_oidc_scope(),
         "state": state,
         "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
     }
     auth_url = f"{oidc_cfg.issuer.rstrip('/')}/protocol/openid-connect/auth?{urlencode(params)}"
     return redirect(auth_url)
@@ -88,17 +126,25 @@ def auth_callback():
     if not code or not state or state != session.get("oidc_state"):
         return "OIDC callback invalide (state/code).", 400
 
+    token_data = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": oidc_cfg.redirect_uri,
+        "client_id": oidc_cfg.client_id,
+    }
+    # Client public : pas de secret à envoyer.
+    if oidc_cfg.client_secret:
+        token_data["client_secret"] = oidc_cfg.client_secret
+    # Absent d'une connexion commencée avant la mise à jour : on n'envoie rien.
+    verifier = session.pop("oidc_verifier", None)
+    if verifier:
+        token_data["code_verifier"] = verifier
+
     try:
         token_resp = _oidc_request_with_retry(
             "POST",
             f"{oidc_internal_issuer}/protocol/openid-connect/token",
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": oidc_cfg.redirect_uri,
-                "client_id": oidc_cfg.client_id,
-                "client_secret": oidc_cfg.client_secret,
-            },
+            data=token_data,
             timeout=10,
         )
     except req.RequestException:
@@ -223,7 +269,8 @@ def auth_callback():
         except Exception:
             logger.exception("Failed to persist OIDC refresh token (login still succeeded)")
 
-    return redirect(url_for("index"))
+    target = safe_next_target(session.pop("post_login_next", None))
+    return redirect(target or url_for("index"))
 
 
 @bp.route("/logout")
