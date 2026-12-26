@@ -34,6 +34,7 @@ from ...shared import (
 from libs.shared.app.config import INTERNAL_API_TOKEN  # noqa: E402
 from libs.shared.app.internal_url import internal_url, path_segment  # noqa: E402
 from libs.shared.app.security import verify_bearer_token  # noqa: E402
+from ..sessions.service import delete_import_audio
 from . import service as meeting_service
 
 logger = logging.getLogger("mesreunions_web.meetings.routes")
@@ -182,7 +183,8 @@ def hard_delete_meeting(meeting_id: str):
     user = get_current_user()
     user_sub = (user or {}).get("sub") or ""
     try:
-        meeting_service.hard_delete_meeting(user_sub, meeting_id)
+        result = meeting_service.hard_delete_meeting(user_sub, meeting_id)
+        delete_import_audio(result.get("audio_keys"))
     except req.HTTPError as err:
         status = err.response.status_code if err.response is not None else 502
         return _err({"error": "delete_failed"}, status)

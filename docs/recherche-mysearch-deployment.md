@@ -122,11 +122,11 @@ Ouvre la fiche et se place au moment indiqué. Derrière la connexion : la
 destination survit au passage par le SSO dès que `require_auth` transmet
 `next=` (mécanisme du lien externe `/preparer`, livré séparément).
 
-## 6. Périmètre : les 30 derniers jours
+## 6. Périmètre : 3 ans
 
-La purge quotidienne de l'ingester (`run_internal_purge_once`) supprime les lignes `user_audio_files` plus anciennes que `INTERNAL_PURGE_MAX_AGE_DAYS`, transcription comprise, qu'elles soient à la corbeille ou non. En prod-bêta, ce délai est de 30 jours. La recherche ne couvre donc que les réunions des 30 derniers jours. Une réunion plus ancienne introuvable est normale, ce n'est pas une panne. Mon portail l'indique sous le groupe « Réunions ».
+Une transcription est gardée 3 ans (`TRANSCRIPTION_RETENTION_DAYS`) ; la recherche couvre cette période. Les transcriptions de plus de 30 jours effacées avant le 26 décembre 2026 ne reviennent pas. Mon portail annonce encore 30 jours sous le groupe « Réunions » : texte à mettre à jour côté Mon portail.
 
-La visibilité fermée par défaut reste nécessaire : entre une suppression définitive et la purge, la ligne interne subsiste.
+La visibilité fermée par défaut reste nécessaire : une transcription dont la suppression interne a échoué subsiste jusqu'au prochain essai.
 
 ## Vérification locale
 

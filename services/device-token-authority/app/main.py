@@ -39,6 +39,7 @@ from libs.shared.app.models import (
     Preparation, Meeting, UserGlossaryTerm,
 )
 from libs.shared.app.database import create_session_factory, init_tables
+from libs.shared.app.retention import delete_import_transcriptions
 from libs.shared.app.security import (
     require_strong_shared_secret,
     verify_bearer_token,
@@ -838,8 +839,12 @@ def delete_file_by_session():
     UUID indépendants). Le tuple ci-dessus est porté par
     ``user_audio_files.original_session_code`` + ``original_filename``.
 
+    ``transcoded_filename`` (facultatif) désigne le fichier sans ambiguïté :
+    deux imports du même nom partagent la session locale, et supprimer l'un
+    ne doit pas emporter la transcription de l'autre.
+
     Auth: INTERNAL_API_TOKEN bearer.
-    Body: ``{"user_sub": "...", "simple_code": "...", "original_filename": "..."}``
+    Body: ``{"user_sub", "simple_code", "original_filename", "transcoded_filename"?}``
     """
     if not verify_token():
         return jsonify({"error": "Unauthorized"}), 401
@@ -847,6 +852,7 @@ def delete_file_by_session():
     user_sub = (data.get("user_sub") or "").strip()
     simple_code = (data.get("simple_code") or "").strip()
     original_filename = (data.get("original_filename") or "").strip()
+    transcoded_filename = (data.get("transcoded_filename") or "").strip()
     if not user_sub or not simple_code or not original_filename:
         return jsonify({
             "error": "user_sub, simple_code and original_filename are required"
@@ -854,15 +860,17 @@ def delete_file_by_session():
 
     db = SessionLocal()
     try:
-        audio_files = (
-            db.query(UserAudioFile)
-            .filter(
-                UserAudioFile.user_sub == user_sub,
-                UserAudioFile.original_session_code == simple_code,
-                UserAudioFile.original_filename == original_filename,
-            )
-            .all()
+        query = db.query(UserAudioFile).filter(
+            UserAudioFile.user_sub == user_sub,
+            UserAudioFile.original_session_code == simple_code,
         )
+        if transcoded_filename:
+            query = query.filter(
+                UserAudioFile.stored_filename == f"{user_sub}/{simple_code}/{transcoded_filename}"
+            )
+        else:
+            query = query.filter(UserAudioFile.original_filename == original_filename)
+        audio_files = query.all()
         if not audio_files:
             return jsonify({"error": "not_found"}), 404
         n_events_total = 0
@@ -2315,13 +2323,14 @@ def purge_meetings():
             .all()
         )
         n = 0
+        audio_keys = []
         for m in rows:
-            db.delete(m)
+            audio_keys += delete_import_transcriptions(db, m)
             n += 1
         if n:
             db.commit()
             logger.info("Meeting purge: user=%s purged=%d", user_sub, n)
-        return jsonify({"ok": True, "purged": n})
+        return jsonify({"ok": True, "purged": n, "audio_keys": audio_keys})
     finally:
         db.close()
 
@@ -2547,9 +2556,9 @@ def hard_delete_meeting(meeting_id: str):
         )
         if not m:
             return jsonify({"error": "not_in_trash"}), 404
-        db.delete(m)
+        audio_keys = delete_import_transcriptions(db, m)
         db.commit()
-        return jsonify({"ok": True, "deleted": True})
+        return jsonify({"ok": True, "deleted": True, "audio_keys": audio_keys})
     finally:
         db.close()
 

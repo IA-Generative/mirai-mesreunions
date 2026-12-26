@@ -19,10 +19,10 @@ Deux temps :
    par ``ts_headline`` (même racinisation que la sélection) ; le découpage en
    extraits et le calcul des positions sont faits ici.
 
-Visibilité : FERMÉE PAR DÉFAUT. Une ligne ``user_audio_files`` n'est jamais
-supprimée (ni par la purge de la corbeille, ni par « Supprimer
-définitivement ») : une règle d'exclusion laisserait réapparaître tout ce qui
-a quitté la corbeille. On ne garde donc que ce qui est vivant :
+Visibilité : FERMÉE PAR DÉFAUT. Une ligne ``user_audio_files`` peut survivre à
+la réunion supprimée (corbeille en cours, suppression interne à réessayer) :
+une règle d'exclusion laisserait réapparaître ce qui a quitté la corbeille.
+On ne garde donc que ce qui est vivant :
 
 - Upload (web, mobile) : la zone externe fait foi. mesreunions-web envoie la
   liste des uploads VIVANTS de l'utilisateur (ni le fichier ni sa session à la

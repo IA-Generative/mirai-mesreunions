@@ -30,6 +30,7 @@ from libs.shared.app.config import (
 )
 from libs.shared.app.models import ExternalBase, UploadSession, UploadedFile, SessionStatus, UploadStatus
 from libs.shared.app.database import create_session_factory, init_tables
+from libs.shared.app import retention
 from libs.shared.app.s3_helper import ensure_bucket, delete_object
 from libs.shared.app.upload_helpers import (
     is_allowed_audio_filename, build_stored_filename, store_audio_to_s3, publish_av_scan_message,
@@ -74,7 +75,6 @@ SessionLocal = None
 _purge_thread_started = False
 
 EXTERNAL_PURGE_INTERVAL_SECONDS = max(60, int(os.getenv("EXTERNAL_PURGE_INTERVAL_SECONDS", "86400")))
-EXTERNAL_PURGE_MAX_AGE_HOURS = max(1, int(os.getenv("EXTERNAL_PURGE_MAX_AGE_HOURS", "12")))
 EXTERNAL_PURGE_LOCK_ID = int(os.getenv("EXTERNAL_PURGE_LOCK_ID", "810018001"))
 DEVICE_API_PROXY_BASE_URL = os.getenv("DEVICE_API_PROXY_BASE_URL", "http://mesreunions-web:8080").rstrip("/")
 TOKEN_ISSUER_ENROLL_DEVICE_URL = f"{DEVICE_API_PROXY_BASE_URL}/api/device/enroll-proxy"
@@ -415,77 +415,41 @@ def _validate_device_fast_path(qr_token: str, device_token: str) -> tuple[bool, 
 
 
 def run_external_purge_once():
-    """Purge old uploaded files from external DB and S3."""
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=EXTERNAL_PURGE_MAX_AGE_HOURS)
+    """Efface la copie de transit ; la ligne reste tant que la transcription (cf. retention.py)."""
     db = SessionLocal()
-    removed_db = 0
-    removed_s3 = 0
-    skipped_s3 = 0
-    lock_acquired = False
     try:
-        lock_acquired = bool(
-            db.execute(
-                text("SELECT pg_try_advisory_lock(:lock_id)"),
-                {"lock_id": EXTERNAL_PURGE_LOCK_ID},
-            ).scalar()
-        )
-        if not lock_acquired:
+        # Verrou de transaction : rendu par le commit ou le rollback.
+        if not db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:lock_id)"),
+            {"lock_id": EXTERNAL_PURGE_LOCK_ID},
+        ).scalar():
             logger.debug("External purge skipped (lock busy)")
             return
 
-        stale_files = (
-            db.query(UploadedFile)
-            .filter(UploadedFile.created_at < cutoff)
-            .all()
+        stats = retention.purge_external_uploads(
+            db,
+            lambda key: delete_object(s3_cfg, key),
+            lambda key: delete_object(s3_processed_cfg, key),
         )
-
-        for file_obj in stale_files:
-            if file_obj.transcoded_filename:
-                try:
-                    delete_object(s3_processed_cfg, file_obj.transcoded_filename)
-                    removed_s3 += 1
-                except Exception:
-                    skipped_s3 += 1
-                    logger.warning("Failed to delete processed object: %s", file_obj.transcoded_filename)
-
-            try:
-                delete_object(s3_cfg, file_obj.stored_filename)
-                removed_s3 += 1
-            except Exception:
-                skipped_s3 += 1
-                logger.warning("Failed to delete upload object: %s", file_obj.stored_filename)
-
-            db.delete(file_obj)
-            removed_db += 1
-
         db.commit()
-        if removed_db:
+        if stats["rows"] or stats["s3_failed"]:
             logger.info(
-                "External purge done: db=%d, s3_deleted=%d, s3_failed=%d, cutoff=%s",
-                removed_db, removed_s3, skipped_s3, cutoff.isoformat()
+                "External purge done: rows=%d, transit_expired=%d, s3_failed=%d",
+                stats["rows"], stats["audio"], stats["s3_failed"],
             )
     except Exception:
         db.rollback()
         logger.exception("External purge failed")
     finally:
-        if lock_acquired:
-            try:
-                db.execute(
-                    text("SELECT pg_advisory_unlock(:lock_id)"),
-                    {"lock_id": EXTERNAL_PURGE_LOCK_ID},
-                )
-                db.commit()
-            except Exception:
-                db.rollback()
-                logger.warning("Failed to release external purge lock")
         db.close()
 
 
 def _purge_loop():
     logger.info(
-        "Starting external purge loop: interval=%ss, max_age=%sh",
+        "Starting external purge loop: interval=%ss, transit_audio=%sh, rows=%sd",
         EXTERNAL_PURGE_INTERVAL_SECONDS,
-        EXTERNAL_PURGE_MAX_AGE_HOURS,
+        retention.TRANSIT_AUDIO_MAX_AGE_HOURS,
+        retention.TRANSCRIPTION_RETENTION_DAYS,
     )
     while True:
         run_external_purge_once()

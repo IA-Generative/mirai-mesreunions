@@ -33,10 +33,11 @@ from libs.shared.app.config import (  # noqa: E402
 from libs.shared.app.models import (  # noqa: E402
     SessionStatus, UploadSession, UploadStatus, UploadedFile,
 )
-from libs.shared.app.s3_helper import download_fileobj, delete_object, object_exists  # noqa: E402
+from libs.shared.app.s3_helper import download_fileobj, object_exists  # noqa: E402
 from libs.shared.app.security import verify_bearer_token  # noqa: E402
 from libs.shared.app.database import with_db_retry  # noqa: E402
 from libs.shared.app.internal_url import internal_url  # noqa: E402
+from libs.shared.app import retention as conservation  # noqa: E402
 from libs.shared.app.upload_helpers import (  # noqa: E402
     build_stored_filename, is_allowed_audio_filename, publish_av_scan_message,
     looks_like_audio, sniff_audio_magic, magic_bytes_enforced,
@@ -213,8 +214,11 @@ def _async_purge_expired_trash(user_sub: str):
     def _run():
         db2 = session_scope()
         try:
-            svc.purge_expired_trash(db2, user_sub)
-            db2.commit()
+            # Aussi les autres utilisateurs en retard : sans cela, ce qu'a
+            # supprimé quelqu'un qui ne revient pas ne serait jamais effacé.
+            others = [sub for sub in svc.expired_trash_owners(db2) if sub != user_sub]
+            for sub in [user_sub, *others]:
+                svc.purge_expired_trash(db2, sub)
         except Exception:
             try: db2.rollback()
             except Exception: pass
@@ -367,11 +371,16 @@ def api_my_sessions():
         # suffisant pour griser le bouton si l'enregistrement DB n'a
         # jamais eu cette variante, et acceptable côté UX si un fichier
         # purgé S3 mais encore en DB renvoie un 404 au clic (cas rare).
+        # Au-delà des durées de conservation, inutile de sonder : l'audio est
+        # effacé alors que la ligne reste (transcription gardée plus longtemps).
+        audio_age = timedelta(days=conservation.AUDIO_RETENTION_DAYS)
+        transit_age = timedelta(hours=conservation.TRANSIT_AUDIO_MAX_AGE_HOURS)
         for s in sessions:
             for f in s.uploads:
                 if f.trashed_at is not None:
                     continue
-                if f.status == UploadStatus.TRANSFERRED and f.transcoded_filename:
+                if (f.status == UploadStatus.TRANSFERRED and f.transcoded_filename
+                        and not conservation.older_than(f.created_at, audio_age)):
                     t_cfg, t_key = _transferred_storage(f)
                     if t_cfg and t_key:
                         probe_specs[("transferred", f.id)] = (t_cfg, t_key)
@@ -414,8 +423,9 @@ def api_my_sessions():
                 # tant que le filename existe en DB, on présume que le
                 # blob S3 est encore là. Le HEAD réel n'est fait qu'à la
                 # demande (audio-availability) ou implicitement au clic.
-                source_available = bool(f.stored_filename)
-                transcoded_available = bool(f.transcoded_filename)
+                in_transit = not conservation.older_than(f.created_at, transit_age)
+                source_available = in_transit and bool(f.stored_filename)
+                transcoded_available = in_transit and bool(f.transcoded_filename)
                 transferred_available = False
                 if f.status == UploadStatus.TRANSFERRED and f.transcoded_filename:
                     transferred_available = bool(probe_results.get(("transferred", f.id)))
@@ -1740,15 +1750,10 @@ def api_restore_session(simple_code):
 @require_auth
 def api_delete_file_permanently(file_id):
     user = get_current_user()
-    s3_upload_cfg = get_s3_upload_cfg()
-    s3_processed_cfg = get_s3_processed_cfg()
     db = session_scope()
-    deleted_objects = 0
-    simple_code = None
-    original_filename = None
     try:
-        f = (
-            db.query(UploadedFile)
+        found = (
+            db.query(UploadedFile, UploadSession)
             .join(UploadSession, UploadSession.id == UploadedFile.session_id)
             .filter(
                 UploadedFile.id == file_id,
@@ -1757,29 +1762,9 @@ def api_delete_file_permanently(file_id):
             )
             .first()
         )
-        if not f:
+        if not found:
             return jsonify({"error": "file_not_in_trash"}), 404
-        session_obj = db.query(UploadSession).filter(UploadSession.id == f.session_id).first()
-        simple_code = session_obj.simple_code if session_obj else None
-        original_filename = f.original_filename
-        for cfg, key in (
-            (s3_upload_cfg, f.stored_filename),
-            (s3_processed_cfg, f.transcoded_filename),
-        ):
-            try:
-                if key:
-                    delete_object(cfg, key)
-                    deleted_objects += 1
-            except Exception:
-                logger.warning("Permanent delete: S3 fail %s", key, exc_info=True)
-        try:
-            t_cfg, t_key = svc.resolve_transferred_storage(db, f)
-            if t_cfg and t_key:
-                delete_object(t_cfg, t_key)
-                deleted_objects += 1
-        except Exception:
-            logger.warning("Permanent delete: transferred fail", exc_info=True)
-        db.delete(f)
+        deleted_objects = svc.delete_file_everywhere(db, *found)
         db.commit()
     except Exception:
         db.rollback()
@@ -1787,19 +1772,6 @@ def api_delete_file_permanently(file_id):
         return jsonify({"error": "delete_failed"}), 500
     finally:
         db.close()
-
-    if simple_code and original_filename:
-        try:
-            request_internal_device_api(
-                "DELETE", "/api/v1/files/by-session",
-                json_body={
-                    "user_sub": user.get("sub", ""),
-                    "simple_code": simple_code,
-                    "original_filename": original_filename,
-                },
-            )
-        except Exception:
-            logger.debug("Internal cleanup post-purge failed for %s", file_id, exc_info=True)
 
     return jsonify({"ok": True, "deleted_objects": deleted_objects})
 
