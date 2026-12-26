@@ -24,6 +24,8 @@ single-cluster integrations). It calls ``_perform_pull`` directly with the
 HTTP body — same logic, just a different trigger.
 """
 
+import contextlib
+import functools
 import ipaddress
 import json
 import logging
@@ -398,6 +400,52 @@ def _touch_last_activity(audio_file_id) -> None:
         # PAS le pipeline (le watchdog reprendra le job sur la prochaine row
         # stale, c'est précisément ce qu'on évite ici mais cas dégradé).
         logger.exception("kevent poll heartbeat failed for %s", audio_file_id)
+
+
+# Un signe de vie toutes les 60 s, très en deçà du seuil du watchdog (300 s).
+# Le plafond rend la main au watchdog si un traitement reste accroché.
+_SIGNE_DE_VIE_INTERVALLE_S = float(os.environ.get("PIPELINE_HEARTBEAT_INTERVAL_S", "60"))
+_SIGNE_DE_VIE_MAX_S = float(os.environ.get("PIPELINE_HEARTBEAT_MAX_S", str(4 * 3600)))
+
+
+@contextlib.contextmanager
+def _signe_de_vie(audio_file_id):
+    """Donne signe de vie pendant toute la durée du bloc.
+
+    Le sondage Kevent ne couvre que l'attente de Kevent. La chaîne LLM, elle,
+    dépasse 5 min sur une longue réunion sans rien écrire en base : le watchdog
+    croyait alors le travail orphelin et le relançait depuis le début, jusqu'à
+    épuiser ses tentatives (incident du 2026-12-26, réunion de 2 h 26).
+
+    Si le pod meurt, le thread meurt avec lui et le watchdog reprend la row.
+    """
+    fini = threading.Event()
+
+    def _battre():
+        limite = time.monotonic() + _SIGNE_DE_VIE_MAX_S
+        while not fini.wait(_SIGNE_DE_VIE_INTERVALLE_S):
+            if time.monotonic() >= limite:
+                logger.warning("signe de vie: plafond de %.0fs atteint pour %s",
+                               _SIGNE_DE_VIE_MAX_S, audio_file_id)
+                return
+            _touch_last_activity(audio_file_id)
+
+    _touch_last_activity(audio_file_id)
+    threading.Thread(target=_battre, name=f"signe-de-vie-{str(audio_file_id)[:8]}",
+                     daemon=True).start()
+    try:
+        yield
+    finally:
+        fini.set()
+
+
+def _avec_signe_de_vie(fn):
+    """Décorateur : ``_signe_de_vie`` sur l'audio passé en premier argument."""
+    @functools.wraps(fn)
+    def _enveloppe(audio_file_id, *args, **kwargs):
+        with _signe_de_vie(audio_file_id):
+            return fn(audio_file_id, *args, **kwargs)
+    return _enveloppe
 
 
 def _set_user_audio_status(audio_file_id, status: str, **fields) -> None:
@@ -1039,6 +1087,7 @@ def _maybe_trigger_cr_email_for_audio(audio_file_id, payload: dict) -> None:
         db.close()
 
 
+@_avec_signe_de_vie
 def _transcribe_via_kevent(audio_file_id, transcoded_filename: str,
                             file_data, payload: dict) -> None:
     """
@@ -2691,12 +2740,13 @@ def reprocess_audio(audio_id: str):
     def _run_reprocess():
         try:
             llm = _build_llm_client()
-            chain_updates, chain_status = _run_llm_chain_for_audio(
-                base_for_llm, speaker_tagged,
-                llm=llm,
-                glossary_terms=_effective_glossary_local,
-                include_metadata=False,  # garde le filename/key_points existants
-            )
+            with _signe_de_vie(_audio_id_local):
+                chain_updates, chain_status = _run_llm_chain_for_audio(
+                    base_for_llm, speaker_tagged,
+                    llm=llm,
+                    glossary_terms=_effective_glossary_local,
+                    include_metadata=False,  # garde le filename/key_points existants
+                )
             final_status = (
                 "kevent_completed"
                 if chain_status == "kevent_completed"
@@ -4361,12 +4411,13 @@ def materialize_external_source():
                                  user_sub_local)
 
             llm = _build_llm_client()
-            chain_updates, chain_status = _run_llm_chain_for_audio(
-                base_for_llm, speaker_tagged,
-                llm=llm,
-                glossary_terms=effective_glossary,
-                include_metadata=True,
-            )
+            with _signe_de_vie(audio_id_local):
+                chain_updates, chain_status = _run_llm_chain_for_audio(
+                    base_for_llm, speaker_tagged,
+                    llm=llm,
+                    glossary_terms=effective_glossary,
+                    include_metadata=True,
+                )
             chain_updates["transcription_completed_at"] = datetime.now(timezone.utc)
             _set_user_audio_status(audio_id_local, chain_status, **chain_updates)
             logger.info(
