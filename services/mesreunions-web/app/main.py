@@ -136,6 +136,24 @@ def healthz():
     return jsonify({"status": "ok", "service": "mesreunions-web"}), 200
 
 
+_VERSION_JSON = "/app/version.json"
+_VERSION_DEV = {
+    "source": "", "version": "dev", "commit": "", "build": "",
+    "code_date": "", "changes": [], "history": [],
+}
+
+
+@app.route("/__version__")
+def version_json():
+    """Ce que l'image dit d'elle-même (écrit au build). Hors image : « dev »."""
+    from flask import jsonify
+    try:
+        with open(_VERSION_JSON, encoding="utf-8") as f:
+            return app.response_class(f.read(), mimetype="application/json")
+    except OSError:
+        return jsonify(_VERSION_DEV)
+
+
 @app.route("/")
 @require_auth
 def index():
