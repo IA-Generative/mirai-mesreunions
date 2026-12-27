@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import re
 from typing import List, Optional
 
@@ -120,6 +121,7 @@ class LLMClient:
         api_key: str,
         timeout: int = 180,
         fallback_models: Optional[List[str]] = None,
+        reponses_neuves: bool = False,
     ):
         if not base_url:
             raise ValueError("LITELLM_BASE_URL is required to build LLMClient")
@@ -128,6 +130,9 @@ class LLMClient:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
+        # Vrai pour une régénération : l'utilisateur attend un autre texte, pas
+        # celui que le hub a gardé en mémoire.
+        self.reponses_neuves = reponses_neuves
         # ``None`` → lecture de l'environnement ; ``[]`` → aucun repli.
         self.fallback_models = (
             list(fallback_models) if fallback_models is not None
@@ -181,6 +186,7 @@ class LLMClient:
         max_tokens: Optional[int] = None,
         sans_reflexion: bool = False,
         timeout: Optional[float] = None,
+        nouvel_essai: bool = False,
     ) -> str:
         """
         Single-turn chat completion. Returns the assistant's content as
@@ -191,13 +197,17 @@ class LLMClient:
         ``sans_reflexion`` demande au modèle d'écrire directement. Un modèle
         qui n'accepte pas ce réglage est redemandé sans lui.
         ``timeout`` remplace, pour cet appel, le délai du client.
+
+        Le hub garde ses réponses en mémoire et rend la même à une demande
+        identique, réponse vide comprise. ``nouvel_essai`` l'oblige à en
+        produire une autre ; une réponse vide est ainsi redemandée une fois.
         """
         first_error: Optional[LLMApplicativeError] = None
         for candidate in self._candidates(model):
             try:
                 resp = self._post_completion(
                     candidate, messages, response_format, temperature, max_tokens,
-                    sans_reflexion, timeout,
+                    sans_reflexion, timeout, nouvel_essai or self.reponses_neuves,
                 )
             except LLMApplicativeError as exc:
                 if not is_unknown_model_response(exc.status_code, exc.body):
@@ -208,7 +218,17 @@ class LLMClient:
                 continue
             if candidate != model:
                 logger.info("LiteLLM: %r servi par le modèle de repli %r", model, candidate)
-            return self._extract_content(resp)
+            try:
+                contenu = self._extract_content(resp)
+            except LLMApplicativeError:
+                if nouvel_essai:
+                    raise
+                contenu = ""
+            if contenu.strip() or nouvel_essai:
+                return contenu
+            logger.warning("LiteLLM: réponse vide de %r, nouvelle demande", candidate)
+            return self.chat(model, messages, response_format, temperature, max_tokens,
+                             sans_reflexion, timeout, nouvel_essai=True)
         assert first_error is not None
         raise first_error
 
@@ -221,6 +241,7 @@ class LLMClient:
         max_tokens: Optional[int],
         sans_reflexion: bool = False,
         timeout: Optional[float] = None,
+        nouvelle: bool = False,
     ):
         url = f"{self.base_url}/v1/chat/completions"
         body = {"model": model, "messages": messages, "temperature": temperature}
@@ -228,6 +249,10 @@ class LLMClient:
             body["response_format"] = response_format
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
+        if nouvelle:
+            # ``seed`` compte dans la clé du cache, au contraire de ``cache`` ou
+            # de ``chat_template_kwargs`` (vérifié le 2026-12-27).
+            body["seed"] = random.SystemRandom().randrange(1, 2**31)
         if sans_reflexion:
             body["chat_template_kwargs"] = {"enable_thinking": False}
 
@@ -268,11 +293,14 @@ class LLMClient:
     def chat_json(self, model: str, messages: List[dict], temperature: float = 0.2) -> dict:
         """
         Chat with ``response_format=json_object``. Parses the result as JSON
-        and returns the dict. Raises ``LLMApplicativeError`` if the model
-        produced something we can't parse.
+        and returns the dict. Une réponse illisible est redemandée une fois,
+        puis lève ``LLMApplicativeError``.
         """
-        raw = self.chat(model, messages, response_format={"type": "json_object"}, temperature=temperature)
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise LLMApplicativeError(f"LiteLLM returned invalid JSON: {exc}; raw={raw[:200]}") from exc
+        for nouvel_essai in (False, True):
+            raw = self.chat(model, messages, response_format={"type": "json_object"},
+                            temperature=temperature, nouvel_essai=nouvel_essai)
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError as exc:
+                erreur = exc
+        raise LLMApplicativeError(f"LiteLLM returned invalid JSON: {erreur}; raw={raw[:200]}") from erreur

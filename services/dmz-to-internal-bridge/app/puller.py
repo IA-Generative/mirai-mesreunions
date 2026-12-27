@@ -328,13 +328,14 @@ def _build_kevent_client() -> Optional[KeventClient]:
         return None
 
 
-def _build_llm_client() -> Optional[LLMClient]:
+def _build_llm_client(reponses_neuves: bool = False) -> Optional[LLMClient]:
     """Construct the LiteLLM client used by the kevent meeting-intelligence steps."""
     try:
         return LLMClient(
             base_url=LITELLM_BASE_URL,
             api_key=LITELLM_API_KEY,
             timeout=LLM_HTTP_TIMEOUT_SECONDS,
+            reponses_neuves=reponses_neuves,
         )
     except ValueError:
         logger.warning(
@@ -2838,7 +2839,7 @@ def reprocess_audio(audio_id: str):
     # est aligné sur /full-reprocess (cf endpoint full_reprocess_audio).
     def _run_reprocess():
         try:
-            llm = _build_llm_client()
+            llm = _build_llm_client(reponses_neuves=True)
             with _signe_de_vie(_audio_id_local):
                 chain_updates, chain_status = _run_llm_chain_for_audio(
                     base_for_llm, speaker_tagged,

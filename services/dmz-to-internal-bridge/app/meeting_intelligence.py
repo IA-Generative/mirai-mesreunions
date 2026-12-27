@@ -142,7 +142,8 @@ def _run_llm_rewrite(
         for essai in range(1, _REWRITE_ATTEMPTS + 1):
             try:
                 out = llm.chat(model, [{"role": "user", "content": prompt}],
-                               sans_reflexion=True, timeout=_REWRITE_TIMEOUT_S)
+                               sans_reflexion=True, timeout=_REWRITE_TIMEOUT_S,
+                               nouvel_essai=essai > 1)
                 if out and out.strip():
                     return out
                 cause = "réponse vide"
