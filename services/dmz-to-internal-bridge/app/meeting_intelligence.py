@@ -39,7 +39,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Optional
 
-from app.llm_client import LLMClient, LLMError
+from app.llm_client import LLMAuthError, LLMClient, LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +66,18 @@ def _render(template: str, transcript: str) -> str:
 #   LLM_REWRITE_CHUNK_SIZE       : taille cible d'un chunk (chars)
 #   LLM_REWRITE_CHUNK_OVERLAP    : overlap entre 2 chunks consécutifs (chars)
 #   LLM_REWRITE_PARALLEL         : chunks envoyés en même temps (1 = l'un après l'autre)
+#   LLM_REWRITE_TIMEOUT_S        : délai d'une demande (s)
+#   LLM_REWRITE_ATTEMPTS         : demandes par chunk avant de l'abandonner
+#
+# Les réécritures se font SANS réflexion du modèle : mesuré le 2026-12-27 sur
+# 25k chars, elle prend de 3 min à plus de 10 min (le modèle réfléchit sans
+# écrire, jusqu'au délai), contre 34 s sans elle.
 _CHUNK_THRESHOLD = int(os.getenv("LLM_REWRITE_CHUNK_THRESHOLD", "50000"))
 _CHUNK_SIZE      = int(os.getenv("LLM_REWRITE_CHUNK_SIZE",      "25000"))
 _CHUNK_OVERLAP   = int(os.getenv("LLM_REWRITE_CHUNK_OVERLAP",   "500"))
 _PARALLEL        = max(1, int(os.getenv("LLM_REWRITE_PARALLEL", "6")))
+_REWRITE_TIMEOUT_S = float(os.getenv("LLM_REWRITE_TIMEOUT_S", "180"))
+_REWRITE_ATTEMPTS  = max(1, int(os.getenv("LLM_REWRITE_ATTEMPTS", "2")))
 
 
 def _chunk_text(text: str, size: int = _CHUNK_SIZE, overlap: int = _CHUNK_OVERLAP) -> list[str]:
@@ -110,26 +118,45 @@ def _run_llm_rewrite(
     step_name: str,
     extra_subs: Optional[Dict[str, str]] = None,
     parallele: Optional[int] = None,
+    tout_ou_rien: bool = False,
 ) -> Optional[str]:
     """Exécute un LLM-rewrite (glossary / oob_cleaning / reformulation)
     avec chunking automatique si le transcript dépasse le seuil.
 
-    Pour chaque chunk : appelle llm.chat ; en cas d'échec, garde le texte
-    brut du chunk plutôt que de tout perdre. Renvoie la concaténation des
-    sorties, dans l'ordre du texte ; None si le transcript est vide.
+    Pour chaque chunk : appelle llm.chat, une seconde fois s'il échoue ; puis
+    garde le texte brut du chunk plutôt que de tout perdre. Renvoie la
+    concaténation des sorties, dans l'ordre du texte ; None si le transcript
+    est vide ou si rien n'a abouti.
+
+    ``tout_ou_rien`` : None dès qu'un chunk manque. Pour un texte dont le brut
+    n'est pas une version acceptable (le récit), pas une simple correction.
     """
     if not transcript.strip():
         return None
     extra_subs = extra_subs or {}
-    if len(transcript) <= _CHUNK_THRESHOLD:
-        prompt = prompt_template.replace("{TRANSCRIPT}", transcript)
+
+    def _demander(texte: str, quoi: str) -> Optional[str]:
+        prompt = prompt_template.replace("{TRANSCRIPT}", texte)
         for k, v in extra_subs.items():
             prompt = prompt.replace(k, v)
-        try:
-            return llm.chat(model, [{"role": "user", "content": prompt}])
-        except LLMError:
-            logger.warning("%s: LLM call failed", step_name, exc_info=True)
-            return None
+        for essai in range(1, _REWRITE_ATTEMPTS + 1):
+            try:
+                out = llm.chat(model, [{"role": "user", "content": prompt}],
+                               sans_reflexion=True, timeout=_REWRITE_TIMEOUT_S)
+                if out and out.strip():
+                    return out
+                cause = "réponse vide"
+            except LLMAuthError as exc:
+                logger.warning("%s: %s refusé : %s", step_name, quoi, exc)
+                return None
+            except LLMError as exc:
+                cause = str(exc)
+            logger.warning("%s: %s, essai %d/%d en échec : %s",
+                           step_name, quoi, essai, _REWRITE_ATTEMPTS, cause)
+        return None
+
+    if len(transcript) <= _CHUNK_THRESHOLD:
+        return _demander(transcript, "texte entier")
 
     chunks = _chunk_text(transcript)
     logger.info(
@@ -137,29 +164,22 @@ def _run_llm_rewrite(
         step_name, len(transcript), len(chunks), _CHUNK_SIZE, _CHUNK_OVERLAP,
     )
 
-    def _reecrire(i: int, ch: str) -> tuple[str, bool]:
-        prompt = prompt_template.replace("{TRANSCRIPT}", ch)
-        for k, v in extra_subs.items():
-            prompt = prompt.replace(k, v)
-        try:
-            out = llm.chat(model, [{"role": "user", "content": prompt}])
-            return out or ch, True
-        except LLMError:
-            logger.warning(
-                "%s: chunk %d/%d failed, keeping raw text for this section",
-                step_name, i, len(chunks), exc_info=True,
-            )
-            return ch, False
+    def _reecrire(i: int, ch: str) -> Optional[str]:
+        return _demander(ch, f"chunk {i}/{len(chunks)}")
 
     # ``map`` rend les morceaux dans l'ordre du texte, quel que soit l'ordre
     # d'arrivée des réponses.
     with ThreadPoolExecutor(max_workers=min(parallele or _PARALLEL, len(chunks))) as pool:
         resultats = list(pool.map(_reecrire, range(1, len(chunks) + 1), chunks))
-    out_parts = [texte for texte, _ in resultats]
-    any_success = any(ok for _, ok in resultats)
-    if not any_success:
-        return None
-    return "\n\n".join(out_parts)
+    manquants = [i for i, texte in enumerate(resultats, 1) if texte is None]
+    if manquants:
+        logger.warning("%s: %d/%d chunks manquants %s, %s", step_name,
+                       len(manquants), len(chunks), manquants,
+                       "résultat rejeté" if tout_ou_rien else "texte d'origine gardé")
+        if tout_ou_rien or len(manquants) == len(chunks):
+            return None
+    return "\n\n".join(ch if texte is None else texte
+                       for texte, ch in zip(resultats, chunks))
 
 
 def extract_speaker_names(transcript: str, llm: LLMClient, model: str) -> Dict[str, str]:
@@ -255,10 +275,10 @@ def clean_oob(transcript: str, llm: LLMClient, model: str) -> Optional[str]:
 def reformulate(transcript: str, llm: LLMClient, model: str,
                 parallele: Optional[int] = None) -> Optional[str]:
     """Reformule en discours indirect. Chunké automatiquement sur les
-    transcriptions longues (cf _run_llm_rewrite)."""
+    transcriptions longues (cf _run_llm_rewrite). Complet, ou None."""
     return _run_llm_rewrite(
         transcript, llm, model, _load_prompt("reformulation"),
-        step_name="reformulation", parallele=parallele,
+        step_name="reformulation", parallele=parallele, tout_ou_rien=True,
     )
 
 

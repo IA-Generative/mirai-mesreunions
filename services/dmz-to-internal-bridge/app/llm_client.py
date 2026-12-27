@@ -179,18 +179,25 @@ class LLMClient:
         response_format: Optional[dict] = None,
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
+        sans_reflexion: bool = False,
+        timeout: Optional[float] = None,
     ) -> str:
         """
         Single-turn chat completion. Returns the assistant's content as
         a plain string. When ``response_format={"type":"json_object"}``,
         the content is the JSON-encoded structured output (callers parse
         with ``json.loads``).
+
+        ``sans_reflexion`` demande au modèle d'écrire directement. Un modèle
+        qui n'accepte pas ce réglage est redemandé sans lui.
+        ``timeout`` remplace, pour cet appel, le délai du client.
         """
         first_error: Optional[LLMApplicativeError] = None
         for candidate in self._candidates(model):
             try:
                 resp = self._post_completion(
                     candidate, messages, response_format, temperature, max_tokens,
+                    sans_reflexion, timeout,
                 )
             except LLMApplicativeError as exc:
                 if not is_unknown_model_response(exc.status_code, exc.body):
@@ -212,6 +219,8 @@ class LLMClient:
         response_format: Optional[dict],
         temperature: float,
         max_tokens: Optional[int],
+        sans_reflexion: bool = False,
+        timeout: Optional[float] = None,
     ):
         url = f"{self.base_url}/v1/chat/completions"
         body = {"model": model, "messages": messages, "temperature": temperature}
@@ -219,15 +228,27 @@ class LLMClient:
             body["response_format"] = response_format
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
-        try:
-            resp = req.post(
-                url,
-                json=body,
-                headers={**self._auth_header(), "Content-Type": "application/json"},
-                timeout=self.timeout,
-            )
-        except req.RequestException as exc:
-            raise LLMTransientError(f"LiteLLM /chat/completions unreachable: {exc}") from exc
+        if sans_reflexion:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+
+        def _envoyer():
+            try:
+                return req.post(
+                    url,
+                    json=body,
+                    headers={**self._auth_header(), "Content-Type": "application/json"},
+                    timeout=timeout or self.timeout,
+                )
+            except req.RequestException as exc:
+                raise LLMTransientError(f"LiteLLM /chat/completions unreachable: {exc}") from exc
+
+        resp = _envoyer()
+        if (sans_reflexion and resp.status_code in (400, 422)
+                and not is_unknown_model_response(resp.status_code, resp.text)):
+            logger.info("LiteLLM: %r refuse le réglage sans réflexion (%d), nouvel envoi sans lui",
+                        model, resp.status_code)
+            del body["chat_template_kwargs"]
+            resp = _envoyer()
         self._raise_for_status(resp)
         return resp
 
