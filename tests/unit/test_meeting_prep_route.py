@@ -165,6 +165,10 @@ def cg(monkeypatch):
     }.items():
         monkeypatch.setattr(mod, key, value, raising=False)
         monkeypatch.setattr(_cfg, key, value, raising=False)
+    # Le versement dans le Drive part dans un fil d'arrière-plan : il déborderait
+    # sur le test suivant et y consommerait ses doublures.
+    import app.drive_brief_sync as _sync
+    monkeypatch.setattr(_sync, "_drive_brief_sync_worker", lambda *a, **kw: None)
     mod.app.config["TESTING"] = True
     client = mod.app.test_client()
     return client, mod
