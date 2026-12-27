@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import uuid
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -169,6 +170,63 @@ def test_une_exception_du_modele_ne_perd_pas_le_travail(fabrique):
 
     assert K.traiter_un(fabrique, rediger) is True
     assert lire(fabrique, ident)[1] == {"recit": "attente"}
+
+
+def deja_lance(fabrique):
+    """Une réunion prête dont le résumé est encore en rédaction."""
+    ident, futur = reunion(fabrique), Future()
+    db = fabrique()
+    reserves = K.programmer(db, ident, ["absents", "recit"], deja_lances={"absents": futur})
+    db.commit()
+    db.close()
+    assert list(reserves) == ["absents"]
+    return ident, futur, reserves["absents"]
+
+
+def test_une_redaction_deja_lancee_est_suivie_et_pas_recommencee(fabrique):
+    ident, futur, pris = deja_lance(fabrique)
+    demandes = []
+    while K.traiter_un(fabrique, lambda travail, texte: demandes.append(travail) or "récit"):
+        pass
+    assert demandes == ["recit"]
+    assert lire(fabrique, ident)[1] == {"absents": "en_cours"}
+
+    fil = K.suivre(fabrique, pris, futur)
+    futur.set_result("résumé")
+    fil.join(5)
+    a, etats = lire(fabrique, ident)
+    assert a.absentee_summary == "résumé" and etats == {}
+
+
+def test_une_redaction_deja_lancee_qui_echoue_est_reprise(fabrique):
+    ident, futur, pris = deja_lance(fabrique)
+    futur.set_exception(RuntimeError("modèle injoignable"))
+    K.suivre(fabrique, pris, futur).join(5)
+    assert lire(fabrique, ident)[1]["absents"] == "attente"
+    reculer(fabrique, pas_avant=il_y_a(seconds=1))
+    while K.traiter_un(fabrique, lambda travail, texte: f"<{travail}>"):
+        pass
+    assert lire(fabrique, ident)[0].absentee_summary == "<absents>"
+
+
+def test_une_redaction_lancee_par_un_pod_mort_est_reprise(fabrique):
+    ident, _, _ = deja_lance(fabrique)
+    reculer(fabrique, maj_le=il_y_a(minutes=6))
+    while K.traiter_un(fabrique, lambda travail, texte: f"<{travail}>"):
+        pass
+    assert lire(fabrique, ident)[0].absentee_summary == "<absents>"
+
+
+def test_un_resume_lance_avant_une_regeneration_est_jete(fabrique):
+    ident, futur, pris = deja_lance(fabrique)
+    db = fabrique()
+    K.programmer(db, ident, ["absents"])
+    db.commit()
+    db.close()
+    futur.set_result("ancien")
+    K.suivre(fabrique, pris, futur).join(5)
+    a, etats = lire(fabrique, ident)
+    assert a.absentee_summary is None and etats["absents"] == "attente"
 
 
 @pytest.mark.skipif(not DSN, reason="course réelle : Postgres seulement")

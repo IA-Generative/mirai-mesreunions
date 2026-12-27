@@ -7,6 +7,7 @@ Avant, tout était enregistré d'un seul coup à la fin : sur une réunion de
 import io
 import os
 import sys
+import time
 
 import pytest
 
@@ -171,7 +172,6 @@ def chaine(_puller, monkeypatch):
         monkeypatch.setattr(_puller, f"KEVENT_{nom}_ENABLED", False)
     for nom in ("REFORMULATION", "MEETING_ANALYSIS", "ABSENTEE_SUMMARY"):
         monkeypatch.setattr(_puller, f"KEVENT_{nom}_ENABLED", True)
-    monkeypatch.setattr(_puller, "_ABSENTS_GRACE_S", 0.05)
     mi = MagicMock()
     mi.analyse_meeting.return_value = {"themes": []}
     mi.serialize_analysis.return_value = "{}"
@@ -181,12 +181,20 @@ def chaine(_puller, monkeypatch):
 
 
 def test_le_recit_est_remis_apres_le_compte_rendu(chaine):
+    import threading
+
     mi, lancer_chaine = chaine
+    # Le compte-rendu finit après le résumé.
+    resume_fini = threading.Event()
+    mi.summarise_for_absentee.side_effect = lambda *a: resume_fini.set() or "résumé"
+    mi.analyse_meeting.side_effect = (
+        lambda *a, **k: resume_fini.wait(5) and time.sleep(0.2) or {"themes": []})
     updates, statut = lancer_chaine()
     mi.reformulate.assert_not_called()
     assert statut == "kevent_completed" and updates["meeting_analysis_json"] == "{}"
     assert updates["absentee_summary"] == "résumé"
     assert updates["complements"] == ["recit"] and updates["reformulated_text"] is None
+    assert "complements_lances" not in updates
 
 
 def test_un_resume_en_retard_ne_retient_pas_la_reunion(chaine):
@@ -194,10 +202,48 @@ def test_un_resume_en_retard_ne_retient_pas_la_reunion(chaine):
 
     mi, lancer_chaine = chaine
     bloque = threading.Event()
-    mi.summarise_for_absentee.side_effect = lambda *a: bloque.wait(5)
+    mi.summarise_for_absentee.side_effect = lambda *a: bloque.wait(5) and "résumé"
     try:
         updates, statut = lancer_chaine()
     finally:
         bloque.set()
     assert statut == "kevent_completed"
     assert updates["complements"] == ["absents", "recit"]
+    # La rédaction commencée n'est pas perdue : c'est elle qui est suivie.
+    assert updates["complements_lances"]["absents"].result(timeout=5) == "résumé"
+    mi.summarise_for_absentee.assert_called_once()
+
+
+def test_un_resume_en_echec_est_a_refaire(chaine):
+    import threading
+
+    mi, lancer_chaine = chaine
+    tente = threading.Event()
+
+    def _echoue(*a):
+        tente.set()
+        raise RuntimeError("modèle injoignable")
+
+    mi.summarise_for_absentee.side_effect = _echoue
+    mi.analyse_meeting.side_effect = (
+        lambda *a, **k: tente.wait(5) and time.sleep(0.2) or {"themes": []})
+    updates, statut = lancer_chaine()
+    assert statut == "kevent_completed" and updates["absentee_summary"] is None
+    assert updates["complements"] == ["absents", "recit"]
+    assert "complements_lances" not in updates
+
+
+def test_la_redaction_lancee_est_confiee_apres_l_enregistrement(_puller, monkeypatch):
+    from unittest.mock import MagicMock
+
+    ordre, futur = [], object()
+    session = MagicMock()
+    session.commit.side_effect = lambda: ordre.append("enregistré")
+    suivi = MagicMock()
+    suivi.programmer.return_value = {"absents": "réservation"}
+    suivi.suivre.side_effect = lambda *a: ordre.append(a[1:])
+    monkeypatch.setattr(_puller, "SessionLocal", lambda: session)
+    monkeypatch.setattr(_puller, "complements", suivi)
+    _puller._set_user_audio_status("a1", "kevent_completed", complements=["absents", "recit"],
+                                   complements_lances={"absents": futur})
+    assert ordre == ["enregistré", ("réservation", futur)]

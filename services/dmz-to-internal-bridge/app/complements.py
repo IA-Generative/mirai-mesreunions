@@ -4,7 +4,8 @@ La réunion est « Prête » dès que son compte-rendu l'est. Deux textes peuven
 suivre, sans jamais la retarder ni la faire passer en échec :
 
   - ``absents`` : le résumé pour les absents. Il est rédigé en même temps que
-    le compte-rendu ; il n'arrive ici que s'il a pris du retard ou échoué ;
+    le compte-rendu. S'il n'est pas fini quand la réunion est prête, sa
+    rédaction continue et son texte est enregistré à son arrivée ;
   - ``recit`` : le récit complet, au discours indirect. C'est le texte le plus
     long à produire et le moins lu : il passe en dernier, et laisse d'abord
     passer les réunions qui attendent encore leur compte-rendu.
@@ -48,18 +49,28 @@ def _maintenant() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def programmer(db, audio_id, travaux: Iterable[str]) -> None:
+def programmer(db, audio_id, travaux: Iterable[str],
+               deja_lances: Iterable[str] = ()) -> dict:
     """Inscrit (ou réinscrit à neuf) des compléments. Ne valide pas la
-    transaction : c'est à l'appelant, avec le compte-rendu."""
+    transaction : c'est à l'appelant, avec le compte-rendu.
+
+    Ceux de ``deja_lances`` sont réservés à l'appelant, qui les rédige déjà :
+    rend ``{travail: réservation}``, à confier à ``suivre`` une fois validé."""
     from sqlalchemy.exc import IntegrityError
     from libs.shared.app.models import ComplementReunion
 
+    reserves = {}
     for travail in travaux:
         if travail not in COLONNES:
             raise ValueError(f"complément inconnu : {travail}")
         now = _maintenant()
         a_neuf = {"statut": "attente", "essais": 0, "jeton": None,
                   "demande_le": now, "pas_avant": now, "maj_le": now}
+        if travail in deja_lances:
+            jeton = uuid.uuid4().hex
+            a_neuf.update(statut="en_cours", essais=1, jeton=jeton)
+            reserves[travail] = {"travail": travail, "audio_id": audio_id,
+                                 "jeton": jeton, "essai": 1}
         demande = db.query(ComplementReunion).filter(
             ComplementReunion.audio_id == audio_id,
             ComplementReunion.travail == travail)
@@ -72,6 +83,7 @@ def programmer(db, audio_id, travaux: Iterable[str]) -> None:
             # Inscrit au même instant par un autre : une seule demande suffit,
             # et le compte-rendu enregistré avec elle ne doit pas échouer.
             demande.update(a_neuf, synchronize_session=False)
+    return reserves
 
 
 def etats(db, audio_id) -> dict:
@@ -153,8 +165,6 @@ def _rendre(db, pris: dict, texte: Optional[str]) -> bool:
 
 def traiter_un(session_factory, rediger: Callable[[str, str], Optional[str]]) -> bool:
     """Rédige au plus un complément. ``True`` s'il y avait du travail."""
-    from libs.shared.app.models import ComplementReunion as C
-
     db = session_factory()
     try:
         pris = _prendre(db)
@@ -162,6 +172,23 @@ def traiter_un(session_factory, rediger: Callable[[str, str], Optional[str]]) ->
         db.close()
     if pris is None:
         return False
+    _mener(session_factory, pris,
+           lambda: rediger(pris["travail"], pris["texte"]) if pris["texte"].strip() else None)
+    return True
+
+
+def suivre(session_factory, pris: dict, futur) -> threading.Thread:
+    """Attend, sans bloquer l'appelant, un texte dont la rédaction est déjà
+    lancée (``futur``), puis l'enregistre."""
+    fil = threading.Thread(target=_mener, args=(session_factory, pris, futur.result),
+                           name=f"complement-{pris['travail']}", daemon=True)
+    fil.start()
+    return fil
+
+
+def _mener(session_factory, pris: dict, produire: Callable[[], Optional[str]]) -> None:
+    """Tient la réservation le temps de ``produire``, puis rend le résultat."""
+    from libs.shared.app.models import ComplementReunion as C
 
     fini = threading.Event()
 
@@ -181,7 +208,7 @@ def traiter_un(session_factory, rediger: Callable[[str, str], Optional[str]]) ->
     threading.Thread(target=_battre, name="complement-signe-de-vie", daemon=True).start()
     texte = None
     try:
-        texte = rediger(pris["travail"], pris["texte"]) if pris["texte"].strip() else None
+        texte = produire()
     except Exception:
         logger.exception("complément %s: rédaction en échec pour %s",
                          pris["travail"], pris["audio_id"])
@@ -194,7 +221,6 @@ def traiter_un(session_factory, rediger: Callable[[str, str], Optional[str]]) ->
         db.close()
     logger.info("complément %s: audio=%s essai=%d %s", pris["travail"], pris["audio_id"],
                 pris["essai"], "périmé" if not garde else ("rédigé" if texte else "échec"))
-    return True
 
 
 _demarre = False
