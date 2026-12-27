@@ -463,9 +463,11 @@ def _set_user_audio_status(audio_file_id, status: str, **fields) -> None:
     ``suggested_filename``, ``key_points_summary``.
 
     ``complements`` n'est pas une colonne : liste des textes à rédiger
-    ensuite, inscrits dans la même transaction.
+    ensuite, inscrits dans la même transaction. ``complements_lances`` donne
+    ceux dont la rédaction a déjà commencé : ``{travail: Future}``.
     """
     a_rediger = fields.pop("complements", None)
+    lances = fields.pop("complements_lances", None) or {}
     allowed = {
         "mcr_meeting_id",
         "transcription_engine",
@@ -538,9 +540,12 @@ def _set_user_audio_status(audio_file_id, status: str, **fields) -> None:
             rec.transcription_started_at = now_ts
         if status in _TERMINAL_STATES and rec.transcription_completed_at is None:
             rec.transcription_completed_at = now_ts
+        reserves = {}
         if a_rediger:
-            complements.programmer(db, rec.id, a_rediger)
+            reserves = complements.programmer(db, rec.id, a_rediger, deja_lances=lances)
         db.commit()
+        for travail, pris in reserves.items():
+            complements.suivre(SessionLocal, pris, lances[travail])
     finally:
         db.close()
 
@@ -728,11 +733,6 @@ def _orphan_watchdog_loop() -> None:
 # si TOUTES timeoutent (jamais observé en prod).
 _LLM_STEP_MAX_ATTEMPTS = int(os.environ.get("LLM_STEP_MAX_ATTEMPTS", "3"))
 _LLM_STEP_BUDGET_SECONDS = float(os.environ.get("LLM_STEP_BUDGET_SECONDS", "90"))
-
-
-# Le résumé pour les absents est plus court que le compte-rendu : s'il tarde
-# au-delà, la réunion passe à « Prête » sans lui.
-_ABSENTS_GRACE_S = float(os.environ.get("ABSENTEE_GRACE_SECONDS", "30"))
 
 
 def _llm_step_with_retry(step_name, callable_fn):
@@ -939,10 +939,11 @@ def _run_llm_chain_for_audio(
     restent = []
     if absents is not None:
         resume = None
-        try:
-            resume = absents.result(timeout=_ABSENTS_GRACE_S)
-        except Exception as exc:
-            logger.info("résumé pour les absents remis à plus tard (%s)", type(exc).__name__)
+        if not absents.done():
+            # Encore en rédaction : elle continue, son texte suivra.
+            updates["complements_lances"] = {complements.ABSENTS: absents}
+        elif absents.exception() is None:
+            resume = absents.result()
         updates["absentee_summary"] = resume or None
         if not resume:
             restent.append(complements.ABSENTS)

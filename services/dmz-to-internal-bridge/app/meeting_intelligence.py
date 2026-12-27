@@ -360,6 +360,10 @@ def analyse_meeting(transcript: str, llm: LLMClient, model: str,
         return None
 
 
+# Jusqu'à 195 s mesurées sur une réunion de 2 h 26.
+_ABSENTS_TIMEOUT_S = 300.0
+
+
 def summarise_for_absentee(transcript: str, llm: LLMClient, model: str) -> Optional[str]:
     """
     Produce a self-contained 150-300 words debrief written for someone who
@@ -372,7 +376,10 @@ def summarise_for_absentee(transcript: str, llm: LLMClient, model: str) -> Optio
     prompt = _render(_load_prompt("absentee_summary"), transcript)
     messages = [{"role": "user", "content": prompt}]
     try:
-        return llm.chat(model, messages)
+        # Réflexion conservée : sans elle, le résumé est prêt en quelques
+        # secondes mais prête à des personnes des engagements qu'elles n'ont
+        # pas pris (comparaison du 2026-12-27). Rien ne l'attend.
+        return llm.chat(model, messages, timeout=_ABSENTS_TIMEOUT_S)
     except LLMError:
         logger.warning("absentee_summary: LLM call failed", exc_info=True)
         return None
