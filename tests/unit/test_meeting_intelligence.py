@@ -332,7 +332,14 @@ def test_seul_le_morceau_rate_est_redemande(monkeypatch, vide):
 def test_les_reecritures_se_font_sans_reflexion_et_avec_un_delai_court(monkeypatch):
     llm = _LLMCapricieux({})
     _reecrire(monkeypatch, llm)
-    assert all(o == {"sans_reflexion": True, "timeout": 180.0} for o in llm.options)
+    assert all(o == {"sans_reflexion": True, "timeout": 180.0, "nouvel_essai": False}
+               for o in llm.options)
+
+
+def test_un_morceau_redemande_contourne_la_memoire_du_hub(monkeypatch):
+    llm = _LLMCapricieux({3: 1})
+    _reecrire(monkeypatch, llm)
+    assert sorted(o["nouvel_essai"] for o in llm.options) == [False] * 4 + [True]
 
 
 def test_une_reponse_vide_ne_passe_pas_pour_une_reussite(monkeypatch):

@@ -280,3 +280,46 @@ def test_un_modele_qui_refuse_le_reglage_est_redemande_sans_lui():
     _REQ.post.side_effect = post
     assert _client().chat("m", [], sans_reflexion=True) == "texte"
     assert ["chat_template_kwargs" in r for r in recus] == [True, False]
+
+
+# --- mémoire du hub -------------------------------------------------------
+
+def _hub_a_memoire(reponses):
+    """Rend la même réponse à une demande identique, comme le hub."""
+    memoire, recus = {}, []
+
+    def post(url, json, **kw):
+        recus.append(dict(json))
+        cle = (json["model"], str(json["messages"]), json.get("seed"))
+        if cle not in memoire:
+            memoire[cle] = reponses.pop(0)
+        return _resp(200, json_data={"choices": [{"message": {"content": memoire[cle]}}]})
+
+    _REQ.post.side_effect = post
+    return recus
+
+
+@pytest.mark.parametrize("vide", ["", "  ", None])
+def test_une_reponse_vide_est_redemandee_hors_memoire(vide):
+    recus = _hub_a_memoire([vide, "texte"])
+    assert _client().chat("m", []) == "texte"
+    assert ["seed" in r for r in recus] == [False, True]
+
+
+def test_deux_reponses_vides_ne_bouclent_pas():
+    recus = _hub_a_memoire(["", ""])
+    assert _client().chat("m", []) == ""
+    assert len(recus) == 2
+
+
+def test_un_json_illisible_est_redemande_hors_memoire():
+    recus = _hub_a_memoire(["{coup", '{"a": 1}'])
+    assert _client().chat_json("m", []) == {"a": 1}
+    assert len(recus) == 2
+
+
+def test_une_regeneration_demande_toujours_un_texte_neuf():
+    recus = _hub_a_memoire(["un", "deux"])
+    c = MOD.LLMClient(base_url="https://x", api_key="k", reponses_neuves=True)
+    assert [c.chat("m", []), c.chat("m", [])] == ["un", "deux"]
+    assert recus[0]["seed"] != recus[1]["seed"]
