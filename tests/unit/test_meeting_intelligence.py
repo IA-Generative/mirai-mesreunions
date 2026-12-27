@@ -242,6 +242,11 @@ def test_summarise_for_absentee_passes_transcript_into_prompt():
 
 # ── Réécriture par morceaux, en parallèle ─────────────────────────────
 
+def _par_barre(texte):
+    """Un morceau par « | », chacun finissant par un saut de paragraphe."""
+    return [m + "\n\n" for m in texte.split("|")]
+
+
 class _LLMEnMajuscules:
     """Rend le morceau en majuscules ; les premiers morceaux répondent en dernier."""
 
@@ -273,7 +278,7 @@ class _LLMEnMajuscules:
 def _reecrire(monkeypatch, llm, parallele=6, **options):
     monkeypatch.setattr(MI, "_CHUNK_THRESHOLD", 10)
     monkeypatch.setattr(MI, "_PARALLEL", parallele)
-    monkeypatch.setattr(MI, "_chunk_text", lambda t: t.split("|"))
+    monkeypatch.setattr(MI, "_chunk_text", _par_barre)
     return MI._run_llm_rewrite("M1 mot|M2 mot|M3 mot|M4 mot", llm, "m",
                                "{TRANSCRIPT}", step_name="essai", **options)
 
@@ -349,7 +354,7 @@ def test_une_reponse_vide_ne_passe_pas_pour_une_reussite(monkeypatch):
 
 def test_un_recit_incomplet_est_rejete(monkeypatch):
     monkeypatch.setattr(MI, "_CHUNK_THRESHOLD", 10)
-    monkeypatch.setattr(MI, "_chunk_text", lambda t: t.split("|"))
+    monkeypatch.setattr(MI, "_chunk_text", _par_barre)
     monkeypatch.setattr(MI, "_load_prompt", lambda nom: "{TRANSCRIPT}")
     assert MI.reformulate("M1 mot|M2 mot", _LLMCapricieux({2: 9}), "m") is None
     assert MI.reformulate("M1 mot|M2 mot", _LLMCapricieux({2: 1}), "m") == "M1 MOT\n\nM2 MOT"
@@ -361,3 +366,34 @@ def test_une_cle_refusee_n_est_pas_redemandee(monkeypatch):
     fake = _llm_raising(LLM_MOD.LLMAuthError("401"))
     assert MI.clean_oob("bonjour", fake, "m") is None
     assert fake.chat.call_count == 1
+
+
+# ── Découpage ─────────────────────────────────────────────────────────
+
+def _reunion(n, mots=30):
+    return "\n\n".join(
+        f"**Intervenant_{i % 5:02d}** _({i}:00 → {i}:59)_\n> " + " ".join(f"m{i}x{j}" for j in range(mots)) + "."
+        for i in range(n)) + "\n"
+
+
+@pytest.mark.parametrize("texte", [
+    _reunion(80), "mot " * 5000, "x" * 9000, "Une phrase. " * 900, "", "court"])
+def test_les_morceaux_redonnent_le_texte_sans_repetition(texte):
+    morceaux = MI._chunk_text(texte, 1000)
+    assert "".join(morceaux) == texte
+    assert all(len(m) <= 1000 for m in morceaux)
+
+
+def test_on_coupe_entre_deux_interventions():
+    morceaux = MI._chunk_text(_reunion(80), 1000)
+    assert len(morceaux) > 5 and all(m.startswith("**Intervenant_") for m in morceaux)
+
+
+def test_une_reecriture_a_l_identique_rend_le_texte_d_origine(monkeypatch):
+    """Un long monologue coupé en plein bloc doit rester un seul bloc."""
+    texte = _reunion(3, mots=6000) + "\n" + _reunion(40)
+    fake = MagicMock(spec=LLM_MOD.LLMClient)
+    fake.chat.side_effect = lambda m, msgs, **kw: "\n" + msgs[0]["content"].strip() + "\n"
+    monkeypatch.setattr(MI, "_load_prompt", lambda nom: "{TRANSCRIPT}")
+    assert MI.clean_oob(texte, fake, "m") == texte.strip()
+    assert fake.chat.call_count > 5
