@@ -149,6 +149,7 @@ Tous validés depuis la VM build-vm — cf
 | `KEVENT_ASYNC_TRANSCRIPTION_OPERATION` | `transcription` | sélecteur d'opération dans le service `audio` |
 | `KEVENT_ASYNC_DIARIZATION_OPERATION` | `diarization` | idem pour pyannote |
 | `KEVENT_ASYNC_POLL_INTERVAL_SECONDS` | `3.0` | intervalle entre 2 GET `/jobs/{type}/{id}` |
+| `KEVENT_SLOT_WAIT_MAX_S` | `3600` | attente maximale d'une place quand la plateforme répond `429 concurrent job limit exceeded`. Au-delà, erreur passagère : la file d'attente réessaie |
 | `KEVENT_ASYNC_TIMEOUT_SECONDS` | `0` (= reuse `KEVENT_HTTP_TIMEOUT_SECONDS`) | deadline du polling. Au-delà → `KeventTimeoutError` (sous-classe de `KeventTransientError` → la queue retry handle) |
 | `LITELLM_BASE_URL` | `""` | LiteLLM (chat hub) base URL |
 | `LITELLM_API_KEY` | `""` | bearer LiteLLM (cf K8s Secret, clé `litellm_api_key`) |

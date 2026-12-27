@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import json as _json
 import logging
+import os
 import time
 import urllib.error
 import urllib.request
@@ -70,6 +71,10 @@ DEFAULT_DIARIZATION_OPERATION = "diarization"
 # Terminal job statuses returned by GET /jobs/{type}/{id}.
 _TERMINAL_STATUSES = {"completed", "failed"}
 
+# Attente d'une place quand la plateforme refuse un travail de plus (429).
+_ATTENTE_PLACE_MAX_S = float(os.getenv("KEVENT_SLOT_WAIT_MAX_S", "3600"))
+_ATTENTE_PLACE_PAS_S = float(os.getenv("KEVENT_SLOT_WAIT_STEP_S", "10"))
+
 
 # ─── Exceptions ────────────────────────────────────────────────
 
@@ -83,6 +88,10 @@ class KeventAuthError(KeventError):
 
 class KeventTransientError(KeventError):
     """5xx or network failure. Caller should let the queue retry."""
+
+
+class KeventBusyError(KeventTransientError):
+    """429 : trop de travaux en même temps pour notre clé. Attendre une place."""
 
 
 class KeventApplicativeError(KeventError):
@@ -210,6 +219,8 @@ class KeventClient:
                            context, resp.status_code, (resp.text or "")[:500])
         if resp.status_code in (401, 403):
             raise KeventAuthError(f"{context} → {resp.status_code} (Authorization header rejected by Kevent)")
+        if resp.status_code == 429:
+            raise KeventBusyError(f"{context} → 429: {(resp.text or '')[:200]}")
         if resp.status_code >= 500:
             raise KeventTransientError(f"{context} → {resp.status_code}: {(resp.text or '')[:200]}")
         if resp.status_code == 422:
@@ -298,14 +309,25 @@ class KeventClient:
             data["model"] = model
         if extra_form:
             data.update({k: v for k, v in extra_form.items() if v is not None})
-        try:
-            resp = req.post(
-                url, files=files, data=data,
-                headers=self._auth_header(), timeout=self.timeout,
-            )
-        except req.RequestException as exc:
-            raise KeventTransientError(f"Kevent submit_job unreachable: {exc}") from exc
-        self._raise_for_status(resp, f"POST /jobs/{service_type}")
+        # La plateforme borne les travaux simultanés de notre clé, et chaque
+        # réunion en occupe deux. Au-delà elle refuse (429) : on attend une
+        # place, ce refus ne dit rien du fichier.
+        limite = time.monotonic() + _ATTENTE_PLACE_MAX_S
+        while True:
+            try:
+                resp = req.post(
+                    url, files=files, data=data,
+                    headers=self._auth_header(), timeout=self.timeout,
+                )
+            except req.RequestException as exc:
+                raise KeventTransientError(f"Kevent submit_job unreachable: {exc}") from exc
+            try:
+                self._raise_for_status(resp, f"POST /jobs/{service_type}")
+                break
+            except KeventBusyError:
+                if time.monotonic() >= limite:
+                    raise
+                time.sleep(_ATTENTE_PLACE_PAS_S)
         try:
             payload = resp.json()
         except Exception as exc:

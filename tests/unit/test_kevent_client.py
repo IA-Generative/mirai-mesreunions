@@ -219,3 +219,32 @@ def test_diarize_network_failure_raises_transient_error():
     _REQ.post.side_effect = _REQ.RequestException("ECONNRESET")
     with pytest.raises(MOD.KeventTransientError):
         _client().diarize(b"audio", "x.mp4", "audio/mp4")
+
+
+# --- limite de travaux simultanés ------------------------------------------
+
+def _refus():
+    return _resp(429, text='{"error":"concurrent job limit exceeded"}')
+
+
+def test_un_refus_faute_de_place_attend_puis_soumet(monkeypatch):
+    pauses = []
+    monkeypatch.setattr(MOD.time, "sleep", pauses.append)
+    _REQ.post.side_effect = [_refus(), _refus(), _resp(202, json_data={"job_id": "j1"})]
+    assert _client().submit_job(b"x", "a.m4a", "audio/mp4", "audio", "transcription") == "j1"
+    assert len(pauses) == 2
+
+
+def test_sans_place_a_la_fin_l_erreur_est_passagere(monkeypatch):
+    monkeypatch.setattr(MOD, "_ATTENTE_PLACE_MAX_S", 0)
+    _REQ.post.side_effect = [_refus()]
+    # Passagère : la file d'attente réessaie, la réunion n'est pas en échec.
+    with pytest.raises(MOD.KeventTransientError):
+        _client().submit_job(b"x", "a.m4a", "audio/mp4", "audio", "transcription")
+
+
+def test_les_autres_refus_n_attendent_pas(monkeypatch):
+    monkeypatch.setattr(MOD.time, "sleep", lambda s: pytest.fail("attente inutile"))
+    _REQ.post.side_effect = [_resp(413, text="too large")]
+    with pytest.raises(MOD.KeventApplicativeError):
+        _client().submit_job(b"x", "a.m4a", "audio/mp4", "audio", "transcription")
