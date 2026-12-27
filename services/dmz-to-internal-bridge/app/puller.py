@@ -2655,8 +2655,8 @@ def _rediger_complement(travail: str, texte: str) -> Optional[str]:
         return None
     if travail == complements.ABSENTS:
         return mi.summarise_for_absentee(texte, llm, LLM_MODEL_MEDIUM)
-    # Deux demandes à la fois : le récit ne doit pas occuper tout le modèle.
-    return mi.reformulate(texte, llm, LLM_MODEL_MEDIUM, parallele=2)
+    # Quatre demandes à la fois : le récit ne doit pas occuper tout le modèle.
+    return mi.reformulate(texte, llm, LLM_MODEL_MEDIUM, parallele=4)
 
 
 @app.route("/api/v1/audio/<audio_id>/complements/<travail>", methods=["POST"])

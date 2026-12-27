@@ -58,13 +58,10 @@ def _render(template: str, transcript: str) -> str:
     return template.replace("{TRANSCRIPT}", transcript)
 
 
-# Seuil au-delà duquel on chunke le transcript pour les LLM rewriters
-# (glossary / oob_cleaning / reformulation). Calibré pour rester en-dessous
-# du timeout HTTP par chunk même sur les modèles medium (mistral-small-24b
-# ~ 20s sur 25k chars). Override possible via env :
-#   LLM_REWRITE_CHUNK_THRESHOLD : seuil au-dessus duquel on découpe (chars)
-#   LLM_REWRITE_CHUNK_SIZE       : taille cible d'un chunk (chars)
-#   LLM_REWRITE_CHUNK_OVERLAP    : overlap entre 2 chunks consécutifs (chars)
+# Au-delà d'un seuil, les réécritures (glossaire, nettoyage, récit) se font par
+# morceaux. Réglages :
+#   LLM_REWRITE_CHUNK_THRESHOLD : longueur au-dessus de laquelle on découpe (chars)
+#   LLM_REWRITE_CHUNK_SIZE       : longueur maximale d'un morceau (chars)
 #   LLM_REWRITE_PARALLEL         : chunks envoyés en même temps (1 = l'un après l'autre)
 #   LLM_REWRITE_TIMEOUT_S        : délai d'une demande (s)
 #   LLM_REWRITE_ATTEMPTS         : demandes par chunk avant de l'abandonner
@@ -72,41 +69,49 @@ def _render(template: str, transcript: str) -> str:
 # Les réécritures se font SANS réflexion du modèle : mesuré le 2026-12-27 sur
 # 25k chars, elle prend de 3 min à plus de 10 min (le modèle réfléchit sans
 # écrire, jusqu'au délai), contre 34 s sans elle.
-_CHUNK_THRESHOLD = int(os.getenv("LLM_REWRITE_CHUNK_THRESHOLD", "50000"))
-_CHUNK_SIZE      = int(os.getenv("LLM_REWRITE_CHUNK_SIZE",      "25000"))
-_CHUNK_OVERLAP   = int(os.getenv("LLM_REWRITE_CHUNK_OVERLAP",   "500"))
-_PARALLEL        = max(1, int(os.getenv("LLM_REWRITE_PARALLEL", "6")))
+#
+# Mesuré sur 2 h 26 de réunion (132k chars, deux étapes) : 49 s avec 12 morceaux
+# de 12k, 90 s avec 6 morceaux de 25k.
+_CHUNK_THRESHOLD = int(os.getenv("LLM_REWRITE_CHUNK_THRESHOLD", "15000"))
+_CHUNK_SIZE      = int(os.getenv("LLM_REWRITE_CHUNK_SIZE",      "12000"))
+_PARALLEL        = max(1, int(os.getenv("LLM_REWRITE_PARALLEL", "12")))
 _REWRITE_TIMEOUT_S = float(os.getenv("LLM_REWRITE_TIMEOUT_S", "180"))
 _REWRITE_ATTEMPTS  = max(1, int(os.getenv("LLM_REWRITE_ATTEMPTS", "2")))
 
 
-def _chunk_text(text: str, size: int = _CHUNK_SIZE, overlap: int = _CHUNK_OVERLAP) -> list[str]:
-    """Découpe le texte en chunks de ~size chars avec overlap.
+def _chunk_text(text: str, size: int = _CHUNK_SIZE) -> list[str]:
+    """Découpe le texte en morceaux d'au plus ``size`` chars, sans rien répéter
+    ni perdre : mis bout à bout, ils redonnent le texte.
 
-    Cherche un séparateur naturel (paragraphe, fin de phrase) près de la
-    borne pour éviter de couper en plein milieu d'un mot/phrase. Fallback
-    sur hard-split si rien trouvé dans une fenêtre de 2000 chars.
+    Coupe de préférence entre deux interventions, sinon entre deux lignes, deux
+    phrases ou deux mots, dans le dernier tiers du morceau. Pas de recouvrement :
+    les morceaux réécrits sont mis bout à bout, il s'y retrouverait en double.
     """
-    if len(text) <= size:
-        return [text]
     chunks: list[str] = []
     pos = 0
-    while pos < len(text):
-        end = min(pos + size, len(text))
-        if end < len(text):
-            window_start = max(pos + size - 2000, pos + 1)
-            best = -1
-            for sep in ("\n\n", ". ", "? ", "! ", "\n"):
-                idx = text.rfind(sep, window_start, end)
-                if idx > best:
-                    best = idx + len(sep)
-            if best > pos:
-                end = best
-        chunks.append(text[pos:end])
-        if end >= len(text):
-            break
-        pos = max(end - overlap, pos + 1)  # garantit la progression
+    while len(text) - pos > size:
+        limite, plancher = pos + size, pos + size - size // 3
+        fin = limite
+        for seps in (("\n\n",), ("\n",), (". ", "? ", "! "), (" ",)):
+            coupe = max(text.rfind(s, plancher, limite) + len(s)
+                        if text.rfind(s, plancher, limite) >= 0 else -1 for s in seps)
+            if coupe > 0:
+                fin = coupe
+                break
+        chunks.append(text[pos:fin])
+        pos = fin
+    chunks.append(text[pos:])
     return chunks
+
+
+def _recoller(morceaux: list[str], origines: list[str]) -> str:
+    """Remet les morceaux bout à bout avec le séparateur du texte d'origine :
+    une coupe au milieu d'une intervention ne doit pas en faire deux blocs."""
+    sortie = []
+    for texte, origine in zip(morceaux, origines):
+        blancs = origine[len(origine.rstrip()):]
+        sortie.append(texte.strip() + (blancs or " "))
+    return "".join(sortie).strip()
 
 
 def _run_llm_rewrite(
@@ -161,8 +166,8 @@ def _run_llm_rewrite(
 
     chunks = _chunk_text(transcript)
     logger.info(
-        "%s: transcript %d chars → %d chunks (size~%d, overlap %d)",
-        step_name, len(transcript), len(chunks), _CHUNK_SIZE, _CHUNK_OVERLAP,
+        "%s: transcript %d chars → %d chunks (size~%d)",
+        step_name, len(transcript), len(chunks), _CHUNK_SIZE,
     )
 
     def _reecrire(i: int, ch: str) -> Optional[str]:
@@ -179,8 +184,8 @@ def _run_llm_rewrite(
                        "résultat rejeté" if tout_ou_rien else "texte d'origine gardé")
         if tout_ou_rien or len(manquants) == len(chunks):
             return None
-    return "\n\n".join(ch if texte is None else texte
-                       for texte, ch in zip(resultats, chunks))
+    return _recoller([ch if texte is None else texte
+                      for texte, ch in zip(resultats, chunks)], chunks)
 
 
 def extract_speaker_names(transcript: str, llm: LLMClient, model: str) -> Dict[str, str]:
@@ -195,6 +200,8 @@ def extract_speaker_names(transcript: str, llm: LLMClient, model: str) -> Dict[s
     prompt = _render(_load_prompt("speaker_names"), transcript)
     messages = [{"role": "user", "content": prompt}]
     try:
+        # Avec réflexion, malgré ses 30 s à 2 min : sans elle, deux noms sur neuf
+        # manquent (mesuré sur trois enregistrements le 2026-12-27).
         mapping = llm.chat_json(model, messages)
     except LLMError:
         logger.warning("speaker_names: LLM call failed, keeping anonymous labels", exc_info=True)
