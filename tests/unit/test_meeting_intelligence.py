@@ -270,12 +270,12 @@ class _LLMEnMajuscules:
                 self.en_cours -= 1
 
 
-def _reecrire(monkeypatch, llm, parallele=6):
+def _reecrire(monkeypatch, llm, parallele=6, **options):
     monkeypatch.setattr(MI, "_CHUNK_THRESHOLD", 10)
     monkeypatch.setattr(MI, "_PARALLEL", parallele)
     monkeypatch.setattr(MI, "_chunk_text", lambda t: t.split("|"))
     return MI._run_llm_rewrite("M1 mot|M2 mot|M3 mot|M4 mot", llm, "m",
-                               "{TRANSCRIPT}", step_name="essai")
+                               "{TRANSCRIPT}", step_name="essai", **options)
 
 
 def test_reecriture_parallele_garde_l_ordre_du_texte(monkeypatch):
@@ -297,3 +297,60 @@ def test_le_nombre_de_demandes_simultanees_est_borne(monkeypatch):
     llm = _LLMEnMajuscules()
     _reecrire(monkeypatch, llm, parallele=2)
     assert llm.appels == 4 and llm.maximum <= 2
+
+
+class _LLMCapricieux:
+    """Rate les ``ratages[n]`` premières demandes du morceau n."""
+
+    def __init__(self, ratages, vide=False):
+        import threading
+        self.verrou, self.vus, self.options = threading.Lock(), {}, []
+        self.ratages, self.vide = ratages, vide
+
+    def chat(self, model, messages, **kw):
+        import re
+        texte = messages[0]["content"]
+        n = int(re.search(r"M(\d+)", texte).group(1))
+        with self.verrou:
+            self.vus[n] = self.vus.get(n, 0) + 1
+            self.options.append(kw)
+            rate = self.vus[n] <= self.ratages.get(n, 0)
+        if rate and self.vide:
+            return "  "
+        if rate:
+            raise LLM_MOD.LLMTransientError("délai dépassé")
+        return texte.replace("mot", "MOT")
+
+
+@pytest.mark.parametrize("vide", [False, True])
+def test_seul_le_morceau_rate_est_redemande(monkeypatch, vide):
+    llm = _LLMCapricieux({3: 1}, vide=vide)
+    assert _reecrire(monkeypatch, llm) == "M1 MOT\n\nM2 MOT\n\nM3 MOT\n\nM4 MOT"
+    assert llm.vus == {1: 1, 2: 1, 3: 2, 4: 1}
+
+
+def test_les_reecritures_se_font_sans_reflexion_et_avec_un_delai_court(monkeypatch):
+    llm = _LLMCapricieux({})
+    _reecrire(monkeypatch, llm)
+    assert all(o == {"sans_reflexion": True, "timeout": 180.0} for o in llm.options)
+
+
+def test_une_reponse_vide_ne_passe_pas_pour_une_reussite(monkeypatch):
+    llm = _LLMCapricieux({n: 9 for n in (1, 2, 3, 4)}, vide=True)
+    assert _reecrire(monkeypatch, llm) is None
+
+
+def test_un_recit_incomplet_est_rejete(monkeypatch):
+    monkeypatch.setattr(MI, "_CHUNK_THRESHOLD", 10)
+    monkeypatch.setattr(MI, "_chunk_text", lambda t: t.split("|"))
+    monkeypatch.setattr(MI, "_load_prompt", lambda nom: "{TRANSCRIPT}")
+    assert MI.reformulate("M1 mot|M2 mot", _LLMCapricieux({2: 9}), "m") is None
+    assert MI.reformulate("M1 mot|M2 mot", _LLMCapricieux({2: 1}), "m") == "M1 MOT\n\nM2 MOT"
+    # Le nettoyage, lui, garde le texte d'origine du morceau manquant.
+    assert MI.clean_oob("M1 mot|M2 mot", _LLMCapricieux({2: 9}), "m") == "M1 MOT\n\nM2 mot"
+
+
+def test_une_cle_refusee_n_est_pas_redemandee(monkeypatch):
+    fake = _llm_raising(LLM_MOD.LLMAuthError("401"))
+    assert MI.clean_oob("bonjour", fake, "m") is None
+    assert fake.chat.call_count == 1

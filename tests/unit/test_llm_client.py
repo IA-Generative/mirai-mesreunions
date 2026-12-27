@@ -250,3 +250,33 @@ def test_chat_json_goes_through_fallback_too():
 ])
 def test_is_unknown_model_response(status, text, expected):
     assert MOD.is_unknown_model_response(status, text) is expected
+
+
+# --- sans réflexion -------------------------------------------------------
+
+_OK = {"choices": [{"message": {"content": "texte"}}]}
+
+
+def test_sans_reflexion_et_delai_propre_a_l_appel():
+    _REQ.post.return_value = _resp(200, json_data=_OK)
+    assert _client().chat("m", [], sans_reflexion=True, timeout=42) == "texte"
+    kw = _REQ.post.call_args.kwargs
+    assert kw["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert kw["timeout"] == 42
+    _client().chat("m", [])
+    kw = _REQ.post.call_args.kwargs
+    assert "chat_template_kwargs" not in kw["json"] and kw["timeout"] == 180
+
+
+def test_un_modele_qui_refuse_le_reglage_est_redemande_sans_lui():
+    recus = []
+
+    def post(url, json, **kw):
+        recus.append(dict(json))
+        if "chat_template_kwargs" in json:
+            return _resp(400, text="chat_template_kwargs: extra field not permitted")
+        return _resp(200, json_data=_OK)
+
+    _REQ.post.side_effect = post
+    assert _client().chat("m", [], sans_reflexion=True) == "texte"
+    assert ["chat_template_kwargs" in r for r in recus] == [True, False]
